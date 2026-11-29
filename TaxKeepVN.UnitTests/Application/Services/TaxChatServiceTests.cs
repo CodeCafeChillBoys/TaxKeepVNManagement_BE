@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Text.Json;
@@ -138,7 +139,7 @@ namespace TaxKeepVN.UnitTests.Application.Services
                     ItExpr.IsAny<CancellationToken>())
                 .ReturnsAsync(responseMessage);
 
-            var result = await _service.DeleteSessionAsync(Guid.NewGuid());
+            var result = await _service.DeleteSessionAsync(Guid.NewGuid(), Guid.NewGuid());
 
             result.Should().BeFalse();
         }
@@ -155,7 +156,7 @@ namespace TaxKeepVN.UnitTests.Application.Services
                     ItExpr.IsAny<CancellationToken>())
                 .ReturnsAsync(responseMessage);
 
-            var result = await _service.DeleteSessionAsync(Guid.NewGuid());
+            var result = await _service.DeleteSessionAsync(Guid.NewGuid(), Guid.NewGuid());
 
             result.Should().BeTrue();
         }
@@ -176,7 +177,7 @@ namespace TaxKeepVN.UnitTests.Application.Services
                     ItExpr.IsAny<CancellationToken>())
                 .ReturnsAsync(responseMessage);
 
-            var result = await _service.GetMessagesAsync(Guid.NewGuid());
+            var result = await _service.GetMessagesAsync(Guid.NewGuid(), Guid.NewGuid());
 
             result.Should().BeEmpty();
         }
@@ -202,7 +203,7 @@ namespace TaxKeepVN.UnitTests.Application.Services
                     ItExpr.IsAny<CancellationToken>())
                 .ReturnsAsync(responseMessage);
 
-            var result = await _service.GetMessagesAsync(Guid.NewGuid());
+            var result = await _service.GetMessagesAsync(Guid.NewGuid(), Guid.NewGuid());
 
             result.Should().HaveCount(2);
         }
@@ -261,7 +262,7 @@ namespace TaxKeepVN.UnitTests.Application.Services
                 .ReturnsAsync(responseMessage);
 
             await Assert.ThrowsAsync<HttpRequestException>(() =>
-                _service.GetMessagesAsync(Guid.NewGuid()));
+                _service.GetMessagesAsync(Guid.NewGuid(), Guid.NewGuid()));
         }
 
         [Fact]
@@ -280,7 +281,124 @@ namespace TaxKeepVN.UnitTests.Application.Services
                 .ReturnsAsync(responseMessage);
 
             await Assert.ThrowsAsync<HttpRequestException>(() =>
-                _service.DeleteSessionAsync(Guid.NewGuid()));
+                _service.DeleteSessionAsync(Guid.NewGuid(), Guid.NewGuid()));
+        }
+
+        #endregion
+
+        #region New Features: UpdateSessionTitle, CalculateTax, SubmitFeedback, StreamAsync
+
+        [Fact]
+        public async Task UTCID11_UpdateSessionTitleAsync_Success_ReturnsUpdatedSession()
+        {
+            var sessionId = Guid.NewGuid();
+            var userId = Guid.NewGuid();
+            var expectedResponse = new ChatSessionResponse
+            {
+                Id = sessionId,
+                Title = "Tiêu đề mới"
+            };
+
+            var responseMessage = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(expectedResponse), System.Text.Encoding.UTF8, "application/json")
+            };
+
+            _mockHandler.Protected()
+                .Setup<Task<HttpResponseMessage>>(
+                    "SendAsync",
+                    ItExpr.Is<HttpRequestMessage>(r => r.Method == HttpMethod.Patch),
+                    ItExpr.IsAny<CancellationToken>())
+                .ReturnsAsync(responseMessage);
+
+            var result = await _service.UpdateSessionTitleAsync(userId, sessionId, new UpdateSessionTitleRequest { Title = "Tiêu đề mới" });
+
+            result.Should().NotBeNull();
+            result.Title.Should().Be("Tiêu đề mới");
+        }
+
+        [Fact]
+        public async Task UTCID12_CalculateTaxAsync_Success_ReturnsTaxCalculation()
+        {
+            var expectedResponse = new TaxCalculationResponse
+            {
+                TaxYear = 2026,
+                MonthlySalary = 30000000,
+                TotalTax = 1500000
+            };
+
+            var responseMessage = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(expectedResponse), System.Text.Encoding.UTF8, "application/json")
+            };
+
+            _mockHandler.Protected()
+                .Setup<Task<HttpResponseMessage>>(
+                    "SendAsync",
+                    ItExpr.Is<HttpRequestMessage>(r => r.Method == HttpMethod.Post),
+                    ItExpr.IsAny<CancellationToken>())
+                .ReturnsAsync(responseMessage);
+
+            var result = await _service.CalculateTaxAsync(new TaxCalculationRequest { MonthlySalary = 30000000 });
+
+            result.Should().NotBeNull();
+            result.TotalTax.Should().Be(1500000);
+        }
+
+        [Fact]
+        public async Task UTCID13_SubmitFeedbackAsync_Success_ReturnsFeedbackResponse()
+        {
+            var messageId = Guid.NewGuid();
+            var userId = Guid.NewGuid();
+            var expectedResponse = new MessageFeedbackResponse
+            {
+                MessageId = messageId,
+                Rating = "like",
+                FeedbackText = "Rất tốt"
+            };
+
+            var responseMessage = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(expectedResponse), System.Text.Encoding.UTF8, "application/json")
+            };
+
+            _mockHandler.Protected()
+                .Setup<Task<HttpResponseMessage>>(
+                    "SendAsync",
+                    ItExpr.Is<HttpRequestMessage>(r => r.Method == HttpMethod.Post),
+                    ItExpr.IsAny<CancellationToken>())
+                .ReturnsAsync(responseMessage);
+
+            var result = await _service.SubmitFeedbackAsync(userId, messageId, new MessageFeedbackRequest { Rating = "like", FeedbackText = "Rất tốt" });
+
+            result.Should().NotBeNull();
+            result.Rating.Should().Be("like");
+        }
+
+        [Fact]
+        public async Task UTCID14_StreamAsync_Success_WritesToStream()
+        {
+            var userId = Guid.NewGuid();
+            var sseData = "data: {\"event\": \"chunk\", \"text\": \"Xin chào\"}\n\n";
+            var responseMessage = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(sseData, System.Text.Encoding.UTF8, "text/event-stream")
+            };
+
+            _mockHandler.Protected()
+                .Setup<Task<HttpResponseMessage>>(
+                    "SendAsync",
+                    ItExpr.Is<HttpRequestMessage>(r => r.Method == HttpMethod.Post),
+                    ItExpr.IsAny<CancellationToken>())
+                .ReturnsAsync(responseMessage);
+
+            using var memStream = new MemoryStream();
+            await _service.StreamAsync(userId, new TaxChatRequest { Question = "Chào" }, memStream);
+
+            memStream.Seek(0, SeekOrigin.Begin);
+            using var reader = new StreamReader(memStream);
+            var content = await reader.ReadToEndAsync();
+            content.Should().Contain("Xin chào");
         }
 
         #endregion
