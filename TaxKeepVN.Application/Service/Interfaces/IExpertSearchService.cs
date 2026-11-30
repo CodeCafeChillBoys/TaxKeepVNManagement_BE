@@ -17,9 +17,9 @@ namespace TaxKeepVN.Application.Service.Interfaces
         Task<ExpertSearchResultDto> SearchExpertsAsync(ExpertSearchQueryParameters query);
 
         /// <summary>
-        /// Lấy danh sách chuyên gia nổi bật / được đề xuất trang chủ
+        /// Lấy danh sách chuyên gia nổi bật / được đề xuất trang chủ (mặc định lấy theo cấu hình Admin nếu count null)
         /// </summary>
-        Task<List<ExpertListItemResponse>> GetFeaturedExpertsAsync(int count = 6);
+        Task<List<ExpertListItemResponse>> GetFeaturedExpertsAsync(int? count = null);
 
         /// <summary>
         /// Xem chi tiết hồ sơ chuyên gia (đã che mờ thông tin riêng tư, kiểm tra trạng thái hoạt động)

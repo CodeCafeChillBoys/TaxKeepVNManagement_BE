@@ -587,16 +587,6 @@ namespace TaxKeepVN.Infrastructure.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("expert_max_daily_slots");
 
-                    b.Property<decimal>("ExpertMaxFeeVnd")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
-                        .HasColumnName("expert_max_fee_vnd");
-
-                    b.Property<decimal>("ExpertMinFeeVnd")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
-                        .HasColumnName("expert_min_fee_vnd");
-
                     b.Property<decimal>("ExpertMinWithdrawalVnd")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
@@ -2210,6 +2200,12 @@ namespace TaxKeepVN.Infrastructure.Migrations
                         .HasColumnType("double precision")
                         .HasColumnName("slot_availability_weight");
 
+                    b.Property<int>("TopFeaturedExpertsLimit")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(6)
+                        .HasColumnName("top_featured_experts_limit");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
@@ -2240,6 +2236,7 @@ namespace TaxKeepVN.Infrastructure.Migrations
                             SearchInJobTitle = true,
                             SearchInSpecializations = true,
                             SlotAvailabilityWeight = 0.14999999999999999,
+                            TopFeaturedExpertsLimit = 6,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             VerifiedCertificateWeight = 0.10000000000000001
                         });

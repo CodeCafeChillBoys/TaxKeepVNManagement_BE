@@ -39,6 +39,7 @@ namespace TaxKeepVN.UnitTests.Application.Services
 
             result.Should().NotBeNull();
             result.DefaultSortBy.Should().Be(ExpertSortBy.Recommended);
+            result.TopFeaturedExpertsLimit.Should().Be(6);
         }
 
         [Fact]
@@ -49,6 +50,7 @@ namespace TaxKeepVN.UnitTests.Application.Services
                 Id = 1,
                 DefaultSortBy = ExpertSortBy.RatingDesc,
                 RequireVerifiedCertificate = true,
+                TopFeaturedExpertsLimit = 8,
                 FeaturedSpecializationIds = "[1, 2, 3]",
                 AllowedSortOptions = "[0, 1]",
                 RatingWeight = 0.5,
@@ -62,6 +64,7 @@ namespace TaxKeepVN.UnitTests.Application.Services
             result.Should().NotBeNull();
             result.DefaultSortBy.Should().Be(ExpertSortBy.RatingDesc);
             result.RequireVerifiedCertificate.Should().BeTrue();
+            result.TopFeaturedExpertsLimit.Should().Be(8);
             result.FeaturedSpecializationIds.Should().BeEquivalentTo(new List<int> { 1, 2, 3 });
         }
 
@@ -96,13 +99,15 @@ namespace TaxKeepVN.UnitTests.Application.Services
             var dto = new ExpertSearchCriteriaConfigDto
             {
                 DefaultSortBy = ExpertSortBy.ExperienceDesc,
-                RequireVerifiedCertificate = true
+                RequireVerifiedCertificate = true,
+                TopFeaturedExpertsLimit = 10
             };
 
             var result = await _service.UpdateConfigAsync(dto);
 
             result.Should().NotBeNull();
             existing.DefaultSortBy.Should().Be(ExpertSortBy.ExperienceDesc);
+            existing.TopFeaturedExpertsLimit.Should().Be(10);
             _mockRepo.Verify(r => r.Update(existing), Times.Once);
             _mockUnitOfWork.Verify(u => u.SaveChangesAsync(), Times.Once);
         }

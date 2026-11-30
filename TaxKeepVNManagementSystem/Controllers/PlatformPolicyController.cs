@@ -49,8 +49,6 @@ namespace TaxKeepVNManagementSystem.Controllers
                 policy = new ConsultationPlatformPolicy
                 {
                     Id = 1,
-                    ExpertMinFeeVnd = 100000m,
-                    ExpertMaxFeeVnd = 2000000m,
                     BookingSlotHoldMinutes = 10,
                     BookingMinLeadTimeHours = 4,
                     ExpertConfirmTimeoutHours = 2,
@@ -115,14 +113,6 @@ namespace TaxKeepVNManagementSystem.Controllers
             }
 
             // Kiểm tra tính nhất quán logic nghiệp vụ
-            var effectiveMinFee = request.ExpertMinFeeVnd ?? policy.ExpertMinFeeVnd;
-            var effectiveMaxFee = request.ExpertMaxFeeVnd ?? policy.ExpertMaxFeeVnd;
-            if (effectiveMinFee > effectiveMaxFee)
-            {
-                return BadRequest(ApiResponse<object>.Fail("INVALID_FEE_RANGE",
-                    $"Phí tư vấn tối thiểu ({effectiveMinFee:N0} đ) không được lớn hơn phí tư vấn tối đa ({effectiveMaxFee:N0} đ)."));
-            }
-
             var effectiveCancelFull = request.CancelFullRefundHours ?? policy.CancelFullRefundHours;
             var effectiveCancelPartial = request.CancelPartialRefundHours ?? policy.CancelPartialRefundHours;
             if (effectiveCancelFull < effectiveCancelPartial)
@@ -132,8 +122,6 @@ namespace TaxKeepVNManagementSystem.Controllers
             }
 
             // Gán các giá trị được cập nhật
-            if (request.ExpertMinFeeVnd.HasValue) policy.ExpertMinFeeVnd = request.ExpertMinFeeVnd.Value;
-            if (request.ExpertMaxFeeVnd.HasValue) policy.ExpertMaxFeeVnd = request.ExpertMaxFeeVnd.Value;
             if (request.BookingSlotHoldMinutes.HasValue) policy.BookingSlotHoldMinutes = request.BookingSlotHoldMinutes.Value;
             if (request.BookingMinLeadTimeHours.HasValue) policy.BookingMinLeadTimeHours = request.BookingMinLeadTimeHours.Value;
             if (request.ExpertConfirmTimeoutHours.HasValue) policy.ExpertConfirmTimeoutHours = request.ExpertConfirmTimeoutHours.Value;
@@ -184,8 +172,6 @@ namespace TaxKeepVNManagementSystem.Controllers
             return new PlatformPolicyResponseDto
             {
                 Id = p.Id,
-                ExpertMinFeeVnd = p.ExpertMinFeeVnd,
-                ExpertMaxFeeVnd = p.ExpertMaxFeeVnd,
                 BookingSlotHoldMinutes = p.BookingSlotHoldMinutes,
                 BookingMinLeadTimeHours = p.BookingMinLeadTimeHours,
                 ExpertConfirmTimeoutHours = p.ExpertConfirmTimeoutHours,

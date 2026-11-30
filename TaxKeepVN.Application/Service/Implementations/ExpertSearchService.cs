@@ -315,12 +315,17 @@ namespace TaxKeepVN.Application.Service.Implementations
         }
 
         // ── 2. LẤY DANH SÁCH CHUYÊN GIA NỔI BẬT (Trang chủ / Đề xuất) ───────────────────
-        public async Task<List<ExpertListItemResponse>> GetFeaturedExpertsAsync(int count = 6)
+        public async Task<List<ExpertListItemResponse>> GetFeaturedExpertsAsync(int? count = null)
         {
+            var searchConfig = await _searchConfigService.GetConfigAsync();
+            var targetCount = (count.HasValue && count.Value > 0)
+                ? count.Value
+                : (searchConfig.TopFeaturedExpertsLimit > 0 ? searchConfig.TopFeaturedExpertsLimit : 6);
+
             var defaultQuery = new ExpertSearchQueryParameters
             {
                 Page = 1,
-                Size = Math.Max(1, Math.Min(count, 20)),
+                Size = Math.Max(1, Math.Min(targetCount, 50)),
                 SortBy = null // Tự động lấy theo DefaultSortBy do Admin cấu hình
             };
 

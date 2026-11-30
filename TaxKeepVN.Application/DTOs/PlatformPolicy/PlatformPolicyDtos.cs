@@ -11,12 +11,6 @@ namespace TaxKeepVN.Application.DTOs.PlatformPolicy
     {
         public int Id { get; set; }
 
-        /// <summary>Phí tư vấn sàn tối thiểu chung của hệ thống (VNĐ)</summary>
-        public decimal ExpertMinFeeVnd { get; set; }
-
-        /// <summary>Phí tư vấn trần tối đa chung của hệ thống (VNĐ)</summary>
-        public decimal ExpertMaxFeeVnd { get; set; }
-
         /// <summary>Thời gian tạm giữ slot chờ thanh toán (Phút)</summary>
         public int BookingSlotHoldMinutes { get; set; }
 
@@ -97,14 +91,6 @@ namespace TaxKeepVN.Application.DTOs.PlatformPolicy
 [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
     public class UpdatePlatformPolicyRequest
     {
-        /// <summary>Phí tư vấn sàn tối thiểu chung của hệ thống (VNĐ)</summary>
-        [Range(0, 100000000, ErrorMessage = "Phí tư vấn sàn tối thiểu phải >= 0")]
-        public decimal? ExpertMinFeeVnd { get; set; }
-
-        /// <summary>Phí tư vấn trần tối đa chung của hệ thống (VNĐ)</summary>
-        [Range(0, 1000000000, ErrorMessage = "Phí tư vấn trần tối đa phải >= 0")]
-        public decimal? ExpertMaxFeeVnd { get; set; }
-
         /// <summary>Thời gian tạm giữ slot chờ thanh toán (Phút)</summary>
         [Range(1, 1440, ErrorMessage = "Thời gian giữ slot phải từ 1 đến 1440 phút")]
         public int? BookingSlotHoldMinutes { get; set; }

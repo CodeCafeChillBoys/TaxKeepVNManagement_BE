@@ -122,6 +122,7 @@ namespace TaxKeepVN.Application.Service.Implementations
             {
                 DefaultSortBy = entity.DefaultSortBy,
                 RequireVerifiedCertificate = entity.RequireVerifiedCertificate,
+                TopFeaturedExpertsLimit = entity.TopFeaturedExpertsLimit > 0 ? entity.TopFeaturedExpertsLimit : 6,
                 FeaturedSpecializationIds = featuredSpecs,
                 AllowedSortOptions = allowedSorts,
                 SearchableFields = new SearchableFieldsConfig
@@ -148,6 +149,7 @@ namespace TaxKeepVN.Application.Service.Implementations
         {
             entity.DefaultSortBy = dto.DefaultSortBy;
             entity.RequireVerifiedCertificate = dto.RequireVerifiedCertificate;
+            entity.TopFeaturedExpertsLimit = dto.TopFeaturedExpertsLimit > 0 ? dto.TopFeaturedExpertsLimit : 6;
             entity.FeaturedSpecializationIds = JsonSerializer.Serialize(dto.FeaturedSpecializationIds ?? new List<int>());
             entity.AllowedSortOptions = JsonSerializer.Serialize(dto.AllowedSortOptions ?? new List<ExpertSortBy>());
 
