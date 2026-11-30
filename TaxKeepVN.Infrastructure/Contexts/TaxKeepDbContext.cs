@@ -766,8 +766,6 @@ namespace TaxKeepVN.Infrastructure.Contexts
                 entity.ToTable("consultation_platform_policies");
                 entity.HasKey(p => p.Id);
                 entity.Property(p => p.Id).HasColumnName("id");
-                entity.Property(p => p.ExpertMinFeeVnd).HasColumnName("expert_min_fee_vnd").HasPrecision(18, 2).IsRequired();
-                entity.Property(p => p.ExpertMaxFeeVnd).HasColumnName("expert_max_fee_vnd").HasPrecision(18, 2).IsRequired();
                 entity.Property(p => p.BookingSlotHoldMinutes).HasColumnName("booking_slot_hold_minutes").IsRequired();
                 entity.Property(p => p.BookingMinLeadTimeHours).HasColumnName("booking_min_lead_time_hours").IsRequired();
                 entity.Property(p => p.ExpertConfirmTimeoutHours).HasColumnName("expert_confirm_timeout_hours").IsRequired();
@@ -992,6 +990,7 @@ namespace TaxKeepVN.Infrastructure.Contexts
                 entity.Property(c => c.VerifiedCertificateWeight).HasColumnName("verified_certificate_weight");
                 entity.Property(c => c.FeaturedSpecializationIds).HasColumnName("featured_specialization_ids").HasColumnType("text");
                 entity.Property(c => c.AllowedSortOptions).HasColumnName("allowed_sort_options").HasColumnType("text");
+                entity.Property(c => c.TopFeaturedExpertsLimit).HasColumnName("top_featured_experts_limit").HasDefaultValue(6);
                 entity.Property(c => c.UpdatedAt).HasColumnName("updated_at");
 
                 entity.HasData(
@@ -1013,6 +1012,7 @@ namespace TaxKeepVN.Infrastructure.Contexts
                         VerifiedCertificateWeight = 0.10,
                         FeaturedSpecializationIds = "[]",
                         AllowedSortOptions = "[\"Recommended\",\"RatingDesc\",\"CompletedSessionsDesc\",\"FeeAsc\",\"FeeDesc\",\"ExperienceDesc\"]",
+                        TopFeaturedExpertsLimit = 6,
                         UpdatedAt = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero)
                     }
                 );

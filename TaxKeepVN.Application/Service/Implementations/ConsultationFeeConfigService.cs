@@ -169,15 +169,20 @@ namespace TaxKeepVN.Application.Service.Implementations
                 throw new NotFoundException($"Không tìm thấy cấu hình mức phí tư vấn với Id = {id}.");
             }
 
+            var targetSessionType = dto.SessionType ?? entity.SessionType;
+            var targetDuration = (dto.DurationMinutes.HasValue && dto.DurationMinutes.Value > 0)
+                ? dto.DurationMinutes.Value
+                : entity.DurationMinutes;
+
             // Kiểm tra trùng lặp với bản ghi khác
-            var duplicate = await repo.FindAsync(c => c.Id != id && c.SessionType == dto.SessionType && c.DurationMinutes == dto.DurationMinutes);
+            var duplicate = await repo.FindAsync(c => c.Id != id && c.SessionType == targetSessionType && c.DurationMinutes == targetDuration);
             if (duplicate.Any())
             {
-                throw new ConflictException("FEE_CONFIG_EXISTS", $"Cấu hình mức phí cho hình thức {dto.SessionType} ({dto.DurationMinutes} phút) đã tồn tại ở bản ghi khác.");
+                throw new ConflictException("FEE_CONFIG_EXISTS", $"Cấu hình mức phí cho hình thức {targetSessionType} ({targetDuration} phút) đã tồn tại ở bản ghi khác.");
             }
 
-            entity.SessionType = dto.SessionType;
-            entity.DurationMinutes = dto.DurationMinutes;
+            entity.SessionType = targetSessionType;
+            entity.DurationMinutes = targetDuration;
             entity.MinFee = dto.MinFee;
             entity.MaxFee = dto.MaxFee;
             entity.IsActive = dto.IsActive;

@@ -6,12 +6,6 @@ namespace TaxKeepVN.Domain.Entities
     {
         public int Id { get; set; } = 1;
 
-        /// <summary>Phí tư vấn sàn tối thiểu chung của hệ thống (VNĐ)</summary>
-        public decimal ExpertMinFeeVnd { get; set; } = 100000m;
-
-        /// <summary>Phí tư vấn trần tối đa chung của hệ thống (VNĐ)</summary>
-        public decimal ExpertMaxFeeVnd { get; set; } = 2000000m;
-
         /// <summary>Thời gian tạm giữ slot chờ thanh toán (Phút)</summary>
         public int BookingSlotHoldMinutes { get; set; } = 10;
 

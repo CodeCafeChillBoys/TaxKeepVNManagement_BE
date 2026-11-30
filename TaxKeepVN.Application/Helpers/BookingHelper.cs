@@ -202,9 +202,11 @@ namespace TaxKeepVN.Application.Helpers
                 return feeConfig.MinFee;
             }
 
-            // Đọc mức phí sàn từ bảng consultation_platform_policies (ExpertMinFeeVnd) — tuyệt đối không hardcode số tiền
-            var policy = await GetPlatformPolicyAsync(unitOfWork);
-            return policy.ExpertMinFeeVnd;
+            // Fallback đọc mức phí sàn nhỏ nhất từ bảng consultation_fee_configurations đang hoạt động
+            var anyFeeConfig = (await unitOfWork.Repository<ConsultationFeeConfiguration>().FindAsync(c => c.IsActive))
+                .OrderBy(c => c.MinFee)
+                .FirstOrDefault();
+            return anyFeeConfig?.MinFee ?? 100000m;
         }
 
         /// <summary>
