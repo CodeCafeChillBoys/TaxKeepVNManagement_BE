@@ -203,7 +203,7 @@ namespace TaxKeepVN.UnitTests.Application.Services
                 _dependentService.CreateDependentAsync(Guid.NewGuid(), request));
 
             ex.ErrorCode.Should().Be("INCOME_COMMITMENT_REQUIRED");
-            ex.Message.Should().Contain("1,000,000 VND");
+            ex.Message.Should().Contain($"{1_000_000m:N0} VND");
         }
 
         [Fact]

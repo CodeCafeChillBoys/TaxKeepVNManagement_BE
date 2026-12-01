@@ -75,6 +75,158 @@ namespace TaxKeepVN.Infrastructure.Migrations
                     b.ToTable("role_permissions", (string)null);
                 });
 
+            modelBuilder.Entity("TaxKeepVN.Domain.Entities.AdminDashboardConfiguration", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("CacheTtlSeconds")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(120)
+                        .HasColumnName("cache_ttl_seconds");
+
+                    b.Property<int>("DefaultDateRangeDays")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(30)
+                        .HasColumnName("default_date_range_days");
+
+                    b.Property<string>("DefaultTrendGranularity")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("DAY")
+                        .HasColumnName("default_trend_granularity");
+
+                    b.Property<string>("EnabledWidgetsJson")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("enabled_widgets_json");
+
+                    b.Property<int>("ExpertAppSlaHours")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(48)
+                        .HasColumnName("expert_app_sla_hours");
+
+                    b.Property<int>("FlaggedReviewWarningThreshold")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(5)
+                        .HasColumnName("flagged_review_warning_threshold");
+
+                    b.Property<decimal>("HighValueWithdrawalAlertVnd")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("decimal(18,2)")
+                        .HasDefaultValue(5000000m)
+                        .HasColumnName("high_value_withdrawal_alert_vnd");
+
+                    b.Property<decimal>("LowOcrConfidenceWarningRatePercent")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("decimal(5,2)")
+                        .HasDefaultValue(15m)
+                        .HasColumnName("low_ocr_confidence_warning_rate_percent");
+
+                    b.Property<int>("MaxDateRangeDays")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(365)
+                        .HasColumnName("max_date_range_days");
+
+                    b.Property<int>("OpenDisputeWarningThreshold")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(3)
+                        .HasColumnName("open_dispute_warning_threshold");
+
+                    b.Property<int>("PendingAiGroupWarningThreshold")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("pending_ai_group_warning_threshold");
+
+                    b.Property<int>("PendingExpertAppWarningThreshold")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(5)
+                        .HasColumnName("pending_expert_app_warning_threshold");
+
+                    b.Property<int>("PendingWithdrawalSlaHours")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(24)
+                        .HasColumnName("pending_withdrawal_sla_hours");
+
+                    b.Property<int>("PendingWithdrawalWarningThreshold")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(5)
+                        .HasColumnName("pending_withdrawal_warning_threshold");
+
+                    b.Property<int>("QuotaNearLimitPercent")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(80)
+                        .HasColumnName("quota_near_limit_percent");
+
+                    b.Property<int>("RecentActivitiesLimit")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(10)
+                        .HasColumnName("recent_activities_limit");
+
+                    b.Property<int>("TopExpertsLimit")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(5)
+                        .HasColumnName("top_experts_limit");
+
+                    b.Property<int>("TopPlansLimit")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(5)
+                        .HasColumnName("top_plans_limit");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("admin_dashboard_configurations", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            CacheTtlSeconds = 120,
+                            DefaultDateRangeDays = 30,
+                            DefaultTrendGranularity = "DAY",
+                            EnabledWidgetsJson = "[\"overview\",\"action_queue\",\"revenue_trends\",\"operations\",\"top_performers\"]",
+                            ExpertAppSlaHours = 48,
+                            FlaggedReviewWarningThreshold = 5,
+                            HighValueWithdrawalAlertVnd = 5000000m,
+                            LowOcrConfidenceWarningRatePercent = 15m,
+                            MaxDateRangeDays = 365,
+                            OpenDisputeWarningThreshold = 3,
+                            PendingAiGroupWarningThreshold = 1,
+                            PendingExpertAppWarningThreshold = 5,
+                            PendingWithdrawalSlaHours = 24,
+                            PendingWithdrawalWarningThreshold = 5,
+                            QuotaNearLimitPercent = 80,
+                            RecentActivitiesLimit = 10,
+                            TopExpertsLimit = 5,
+                            TopPlansLimit = 5,
+                            UpdatedAt = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
+                        });
+                });
+
             modelBuilder.Entity("TaxKeepVN.Domain.Entities.Booking", b =>
                 {
                     b.Property<Guid>("Id")
