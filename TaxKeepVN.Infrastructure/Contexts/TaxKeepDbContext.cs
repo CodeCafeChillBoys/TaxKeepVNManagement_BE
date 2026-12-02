@@ -46,6 +46,7 @@ namespace TaxKeepVN.Infrastructure.Contexts
         public DbSet<Specialization> Specializations { get; set; }
         public DbSet<ExpertCertificateConfiguration> ExpertCertificateConfigurations { get; set; }
         public DbSet<ExpertSearchConfiguration> ExpertSearchConfigurations { get; set; }
+        public DbSet<AdminDashboardConfiguration> AdminDashboardConfigurations { get; set; }
         public DbSet<ConsultationFeeConfiguration> ConsultationFeeConfigurations { get; set; }
         public DbSet<ExpertApplication> ExpertApplications { get; set; }
         public DbSet<ExpertApplicationSpecialization> ExpertApplicationSpecializations { get; set; }
@@ -766,8 +767,6 @@ namespace TaxKeepVN.Infrastructure.Contexts
                 entity.ToTable("consultation_platform_policies");
                 entity.HasKey(p => p.Id);
                 entity.Property(p => p.Id).HasColumnName("id");
-                entity.Property(p => p.ExpertMinFeeVnd).HasColumnName("expert_min_fee_vnd").HasPrecision(18, 2).IsRequired();
-                entity.Property(p => p.ExpertMaxFeeVnd).HasColumnName("expert_max_fee_vnd").HasPrecision(18, 2).IsRequired();
                 entity.Property(p => p.BookingSlotHoldMinutes).HasColumnName("booking_slot_hold_minutes").IsRequired();
                 entity.Property(p => p.BookingMinLeadTimeHours).HasColumnName("booking_min_lead_time_hours").IsRequired();
                 entity.Property(p => p.ExpertConfirmTimeoutHours).HasColumnName("expert_confirm_timeout_hours").IsRequired();
@@ -992,6 +991,7 @@ namespace TaxKeepVN.Infrastructure.Contexts
                 entity.Property(c => c.VerifiedCertificateWeight).HasColumnName("verified_certificate_weight");
                 entity.Property(c => c.FeaturedSpecializationIds).HasColumnName("featured_specialization_ids").HasColumnType("text");
                 entity.Property(c => c.AllowedSortOptions).HasColumnName("allowed_sort_options").HasColumnType("text");
+                entity.Property(c => c.TopFeaturedExpertsLimit).HasColumnName("top_featured_experts_limit").HasDefaultValue(6);
                 entity.Property(c => c.UpdatedAt).HasColumnName("updated_at");
 
                 entity.HasData(
@@ -1013,6 +1013,61 @@ namespace TaxKeepVN.Infrastructure.Contexts
                         VerifiedCertificateWeight = 0.10,
                         FeaturedSpecializationIds = "[]",
                         AllowedSortOptions = "[\"Recommended\",\"RatingDesc\",\"CompletedSessionsDesc\",\"FeeAsc\",\"FeeDesc\",\"ExperienceDesc\"]",
+                        TopFeaturedExpertsLimit = 6,
+                        UpdatedAt = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero)
+                    }
+                );
+            });
+
+            // ── AdminDashboardConfiguration ───────────────────────────────────────
+            modelBuilder.Entity<AdminDashboardConfiguration>(entity =>
+            {
+                entity.ToTable("admin_dashboard_configurations");
+                entity.HasKey(c => c.Id);
+
+                entity.Property(c => c.Id).HasColumnName("id").UseIdentityByDefaultColumn();
+                entity.Property(c => c.DefaultDateRangeDays).HasColumnName("default_date_range_days").HasDefaultValue(30);
+                entity.Property(c => c.MaxDateRangeDays).HasColumnName("max_date_range_days").HasDefaultValue(365);
+                entity.Property(c => c.DefaultTrendGranularity).HasColumnName("default_trend_granularity").HasMaxLength(20).HasDefaultValue("DAY");
+                entity.Property(c => c.TopExpertsLimit).HasColumnName("top_experts_limit").HasDefaultValue(5);
+                entity.Property(c => c.TopPlansLimit).HasColumnName("top_plans_limit").HasDefaultValue(5);
+                entity.Property(c => c.RecentActivitiesLimit).HasColumnName("recent_activities_limit").HasDefaultValue(10);
+                entity.Property(c => c.PendingExpertAppWarningThreshold).HasColumnName("pending_expert_app_warning_threshold").HasDefaultValue(5);
+                entity.Property(c => c.PendingWithdrawalWarningThreshold).HasColumnName("pending_withdrawal_warning_threshold").HasDefaultValue(5);
+                entity.Property(c => c.OpenDisputeWarningThreshold).HasColumnName("open_dispute_warning_threshold").HasDefaultValue(3);
+                entity.Property(c => c.FlaggedReviewWarningThreshold).HasColumnName("flagged_review_warning_threshold").HasDefaultValue(5);
+                entity.Property(c => c.PendingAiGroupWarningThreshold).HasColumnName("pending_ai_group_warning_threshold").HasDefaultValue(1);
+                entity.Property(c => c.PendingWithdrawalSlaHours).HasColumnName("pending_withdrawal_sla_hours").HasDefaultValue(24);
+                entity.Property(c => c.ExpertAppSlaHours).HasColumnName("expert_app_sla_hours").HasDefaultValue(48);
+                entity.Property(c => c.LowOcrConfidenceWarningRatePercent).HasColumnName("low_ocr_confidence_warning_rate_percent").HasColumnType("decimal(5,2)").HasDefaultValue(15m);
+                entity.Property(c => c.HighValueWithdrawalAlertVnd).HasColumnName("high_value_withdrawal_alert_vnd").HasColumnType("decimal(18,2)").HasDefaultValue(5000000m);
+                entity.Property(c => c.QuotaNearLimitPercent).HasColumnName("quota_near_limit_percent").HasDefaultValue(80);
+                entity.Property(c => c.CacheTtlSeconds).HasColumnName("cache_ttl_seconds").HasDefaultValue(120);
+                entity.Property(c => c.EnabledWidgetsJson).HasColumnName("enabled_widgets_json").HasColumnType("text");
+                entity.Property(c => c.UpdatedAt).HasColumnName("updated_at");
+
+                entity.HasData(
+                    new AdminDashboardConfiguration
+                    {
+                        Id = 1,
+                        DefaultDateRangeDays = 30,
+                        MaxDateRangeDays = 365,
+                        DefaultTrendGranularity = "DAY",
+                        TopExpertsLimit = 5,
+                        TopPlansLimit = 5,
+                        RecentActivitiesLimit = 10,
+                        PendingExpertAppWarningThreshold = 5,
+                        PendingWithdrawalWarningThreshold = 5,
+                        OpenDisputeWarningThreshold = 3,
+                        FlaggedReviewWarningThreshold = 5,
+                        PendingAiGroupWarningThreshold = 1,
+                        PendingWithdrawalSlaHours = 24,
+                        ExpertAppSlaHours = 48,
+                        LowOcrConfidenceWarningRatePercent = 15m,
+                        HighValueWithdrawalAlertVnd = 5000000m,
+                        QuotaNearLimitPercent = 80,
+                        CacheTtlSeconds = 120,
+                        EnabledWidgetsJson = "[\"overview\",\"action_queue\",\"revenue_trends\",\"operations\",\"top_performers\"]",
                         UpdatedAt = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero)
                     }
                 );

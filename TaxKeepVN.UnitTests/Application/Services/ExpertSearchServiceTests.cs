@@ -286,6 +286,41 @@ namespace TaxKeepVN.UnitTests.Application.Services
             result[0].FullName.Should().Be("Featured Expert");
         }
 
+        [Fact]
+        public async Task UTCID06_GetFeaturedExpertsAsync_CountNull_UsesConfiguredLimit()
+        {
+            _mockSearchConfigService.Setup(c => c.GetConfigAsync())
+                              .ReturnsAsync(new ExpertSearchCriteriaConfigDto { TopFeaturedExpertsLimit = 4 });
+
+            var profile = new ExpertProfile { Id = Guid.NewGuid(), UserId = Guid.NewGuid(), LatestApplicationId = Guid.NewGuid(), IsActive = true, Rating = 5.0m };
+            _mockProfileRepo.Setup(r => r.GetAllAsync()).ReturnsAsync(new List<ExpertProfile> { profile });
+
+            var app = new ExpertApplication { Id = profile.LatestApplicationId, Status = ExpertApplicationStatus.Approved, FullName = "Featured Expert" };
+            _mockAppRepo.Setup(r => r.FindAsync(It.IsAny<Expression<Func<ExpertApplication, bool>>>()))
+                        .ReturnsAsync(new List<ExpertApplication> { app });
+
+            var user = new User { UserId = profile.UserId, Status = "active", FullName = "Featured Expert" };
+            _mockUserRepo.Setup(r => r.FindAsync(It.IsAny<Expression<Func<User, bool>>>()))
+                         .ReturnsAsync(new List<User> { user });
+
+            _mockSlotRepo.Setup(r => r.FindAsync(It.IsAny<Expression<Func<ExpertSlot, bool>>>()))
+                         .ReturnsAsync(new List<ExpertSlot>());
+            _mockCertRepo.Setup(r => r.FindAsync(It.IsAny<Expression<Func<ExpertApplicationCertificate, bool>>>()))
+                         .ReturnsAsync(new List<ExpertApplicationCertificate>());
+            _mockProposalRepo.Setup(r => r.FindAsync(It.IsAny<Expression<Func<ExpertApplicationFeeProposal, bool>>>()))
+                             .ReturnsAsync(new List<ExpertApplicationFeeProposal>());
+            _mockAppSpecRepo.Setup(r => r.FindAsync(It.IsAny<Expression<Func<ExpertApplicationSpecialization, bool>>>()))
+                            .ReturnsAsync(new List<ExpertApplicationSpecialization>());
+            _mockSpecRepo.Setup(r => r.FindAsync(It.IsAny<Expression<Func<Specialization, bool>>>()))
+                         .ReturnsAsync(new List<Specialization>());
+
+            var result = await _service.GetFeaturedExpertsAsync(null);
+
+            result.Should().NotBeNull();
+            result.Should().HaveCount(1);
+            result[0].FullName.Should().Be("Featured Expert");
+        }
+
         #endregion
 
         #region GetExpertDetailByIdAsync

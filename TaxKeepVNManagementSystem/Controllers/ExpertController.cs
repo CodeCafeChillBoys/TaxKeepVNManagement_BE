@@ -38,12 +38,12 @@ namespace TaxKeepVNManagementSystem.Controllers
 
         /// <summary>
         /// Lấy danh sách chuyên gia nổi bật / đề xuất trang chủ (Đặc tả 2 - Mục 5 Bước 2)
-        /// Ưu tiên theo thuật toán ranking: Rating cao, nhiều ca hoàn tất và có slot trống sẵn sàng.
+        /// Mặc định số lượng lấy theo cấu hình do Admin cài đặt trong hệ thống (nếu không truyền count).
         /// GET /api/v1/experts/featured?count=6
         /// </summary>
         [HttpGet("featured")]
         [ProducesResponseType(typeof(ApiResponse<List<ExpertListItemResponse>>), StatusCodes.Status200OK)]
-        public async Task<IActionResult> GetFeaturedExperts([FromQuery] int count = 6)
+        public async Task<IActionResult> GetFeaturedExperts([FromQuery] int? count = null)
         {
             var result = await _expertSearchService.GetFeaturedExpertsAsync(count);
             return Ok(ApiResponse<List<ExpertListItemResponse>>.Ok(result, "Lấy danh sách chuyên gia nổi bật thành công."));

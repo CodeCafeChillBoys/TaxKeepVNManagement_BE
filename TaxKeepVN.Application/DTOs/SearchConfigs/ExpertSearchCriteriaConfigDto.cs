@@ -35,6 +35,11 @@ namespace TaxKeepVN.Application.DTOs.SearchConfigs
         public RankingWeightsConfig RankingWeights { get; set; } = new();
 
         /// <summary>
+        /// Số lượng chuyên gia hiển thị ở mục đề xuất / nổi bật trang chủ (mặc định: 6)
+        /// </summary>
+        public int TopFeaturedExpertsLimit { get; set; } = 6;
+
+        /// <summary>
         /// Danh sách các tiêu chí sắp xếp được phép hiển thị trên dropdown cho người dùng chọn
         /// </summary>
         public List<ExpertSortBy> AllowedSortOptions { get; set; } = new()
