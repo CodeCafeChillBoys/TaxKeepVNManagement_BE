@@ -122,7 +122,7 @@ namespace TaxKeepVN.Application.DTOs.PlatformPolicy
         public decimal? PlatformCommissionRatePercent { get; set; }
 
         /// <summary>Thời gian mở phòng trước giờ hẹn (Phút)</summary>
-        [Range(0, 120, ErrorMessage = "Thời gian mở phòng trước giờ hẹn phải từ 0 đến 120 phút")]
+        [Range(0, int.MaxValue, ErrorMessage = "Thời gian mở phòng trước giờ hẹn phải >= 0 phút")]
         public int? SessionOpenBeforeMinutes { get; set; }
 
         /// <summary>Ngưỡng thời gian xác định vắng mặt No-Show (Phút)</summary>
