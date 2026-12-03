@@ -44,6 +44,7 @@ namespace TaxKeepVN.UnitTests.Application.Services
         private List<BookingDispute> _disputes = new();
         private List<WithdrawalRequest> _withdrawals = new();
         private List<UserWallet> _wallets = new();
+        private List<WalletTransaction> _walletTransactions = new();
 
         public AdminDashboardServiceTests()
         {
@@ -71,6 +72,7 @@ namespace TaxKeepVN.UnitTests.Application.Services
             SetupRepo(() => _disputes);
             SetupRepo(() => _withdrawals);
             SetupRepo(() => _wallets);
+            SetupRepo(() => _walletTransactions);
 
             _service = new AdminDashboardService(_mockUnitOfWork.Object, _mockRedis.Object);
         }
@@ -414,6 +416,145 @@ namespace TaxKeepVN.UnitTests.Application.Services
             result.TopExperts[0].FullName.Should().Be("Expert A");
             result.TopExperts[0].NetRevenueInPeriod.Should().Be(450000m);
             result.RecentActivities.Should().HaveCount(2);
+        }
+
+        // ══════════════════════════════════════════════════════════════════════════
+        //  5. REGRESSION TESTS FOR 4 REPORTED BUGS
+        // ══════════════════════════════════════════════════════════════════════════
+
+        [Fact]
+        public async Task GetActionQueueAsync_PendingCertificates_OnlyCountsCertificatesOfPendingReviewApplications()
+        {
+            var pendingAppId = Guid.NewGuid();
+            var rejectedAppId = Guid.NewGuid();
+            var draftAppId = Guid.NewGuid();
+
+            _expertApplications.AddRange(new[]
+            {
+                new ExpertApplication { Id = pendingAppId, Status = ExpertApplicationStatus.PendingReview, SubmittedAt = DateTimeOffset.UtcNow.AddHours(-1) },
+                new ExpertApplication { Id = rejectedAppId, Status = ExpertApplicationStatus.Rejected, SubmittedAt = DateTimeOffset.UtcNow.AddDays(-5) },
+                new ExpertApplication { Id = draftAppId, Status = ExpertApplicationStatus.Draft, CreatedAt = DateTimeOffset.UtcNow.AddDays(-2) }
+            });
+
+            _certificates.AddRange(new[]
+            {
+                new ExpertApplicationCertificate { Id = Guid.NewGuid(), ApplicationId = pendingAppId, VerificationStatus = CertificateVerificationStatus.PendingVerification },
+                new ExpertApplicationCertificate { Id = Guid.NewGuid(), ApplicationId = rejectedAppId, VerificationStatus = CertificateVerificationStatus.PendingVerification },
+                new ExpertApplicationCertificate { Id = Guid.NewGuid(), ApplicationId = draftAppId, VerificationStatus = CertificateVerificationStatus.PendingVerification }
+            });
+
+            var queue = await _service.GetActionQueueAsync(bypassCache: true);
+
+            var certItem = queue.Items.First(i => i.Key == "PENDING_EXPERT_CERTIFICATES");
+            certItem.PendingCount.Should().Be(1);
+        }
+
+        [Fact]
+        public async Task GetOverviewAndRevenueTrends_IncludesSubscriptionRefundWithoutErasingPurchaseDayRevenue()
+        {
+            var buyTime = new DateTimeOffset(2026, 11, 20, 4, 0, 0, TimeSpan.Zero);    // 2026-11-20 11:00 VN
+            var refundTime = new DateTimeOffset(2026, 11, 25, 4, 0, 0, TimeSpan.Zero); // 2026-11-25 11:00 VN
+            var subId = Guid.NewGuid();
+
+            _subscriptions.Add(new UserSubscription
+            {
+                Id = subId,
+                UserId = Guid.NewGuid(),
+                AmountPaid = 990000m,
+                PaymentStatus = "refunded",
+                Status = "cancelled",
+                CreatedAt = buyTime,
+                UpdatedAt = refundTime
+            });
+
+            _walletTransactions.Add(new WalletTransaction
+            {
+                Id = Guid.NewGuid(),
+                ReferenceId = subId,
+                TransactionType = "SUBSCRIPTION_REFUND",
+                Amount = 990000m,
+                CreatedAt = refundTime
+            });
+
+            var from = new DateTimeOffset(2026, 11, 15, 0, 0, 0, TimeSpan.Zero);
+            var to = new DateTimeOffset(2026, 11, 30, 0, 0, 0, TimeSpan.Zero);
+
+            var overview = await _service.GetOverviewAsync(from, to, comparePrevious: false, bypassCache: true);
+            overview.Revenue.SubscriptionRevenue.Should().Be(990000m);
+            overview.Revenue.TotalRefundedAmount.Should().Be(990000m);
+
+            var trends = await _service.GetRevenueTrendsAsync(from, to, granularity: "DAY", bypassCache: true);
+            var buyBucket = trends.TimeSeries.First(p => p.PeriodLabel == "2026-11-20");
+            buyBucket.SubscriptionRevenue.Should().Be(990000m);
+            buyBucket.RefundedAmount.Should().Be(0m);
+
+            var refundBucket = trends.TimeSeries.First(p => p.PeriodLabel == "2026-11-25");
+            refundBucket.RefundedAmount.Should().Be(990000m);
+        }
+
+        [Fact]
+        public async Task GetRevenueTrendsAsync_BucketsEarlyMorningVietnamTimeIntoCorrectVietnamDate()
+        {
+            // 2026-11-30 19:00 UTC == 2026-12-01 02:00 giờ Việt Nam (UTC+7)
+            var earlyMorningVn = new DateTimeOffset(2026, 11, 30, 19, 0, 0, TimeSpan.Zero);
+
+            _subscriptions.Add(new UserSubscription
+            {
+                Id = Guid.NewGuid(),
+                UserId = Guid.NewGuid(),
+                AmountPaid = 49000m,
+                PaymentStatus = "paid",
+                Status = "active",
+                CreatedAt = earlyMorningVn
+            });
+
+            var from = new DateTimeOffset(2026, 11, 29, 0, 0, 0, TimeSpan.Zero);
+            var to = new DateTimeOffset(2026, 12, 2, 0, 0, 0, TimeSpan.Zero);
+
+            var trends = await _service.GetRevenueTrendsAsync(from, to, granularity: "DAY", bypassCache: true);
+
+            trends.TimeSeries.Should().ContainSingle();
+            trends.TimeSeries[0].PeriodLabel.Should().Be("2026-12-01");
+            trends.TimeSeries[0].SubscriptionRevenue.Should().Be(49000m);
+        }
+
+        [Fact]
+        public async Task GetTopPerformersAsync_MultipleEscrowsForSameBooking_DoesNotThrowAndAggregatesProperly()
+        {
+            var now = DateTimeOffset.UtcNow;
+            var user = new User { UserId = Guid.NewGuid(), FullName = "Expert Retry" };
+            _users.Add(user);
+
+            var ep = new ExpertProfile { Id = Guid.NewGuid(), UserId = user.UserId, JobTitle = "CPA", Rating = 5m };
+            _expertProfiles.Add(ep);
+
+            var slot = new ExpertSlot { Id = Guid.NewGuid(), ExpertProfileId = ep.Id };
+            _expertSlots.Add(slot);
+
+            var booking = new Booking
+            {
+                Id = Guid.NewGuid(),
+                ExpertSlotId = slot.Id,
+                SpecializationId = 1,
+                Fee = 500000m,
+                Status = BookingStatus.SETTLED,
+                CreatedAt = now.AddDays(-1)
+            };
+            _bookings.Add(booking);
+
+            // 2 bản ghi EscrowTransaction cho cùng 1 BookingId (1 bản ghi Cancelled do hết hạn link cũ + 1 bản ghi Settled)
+            _escrows.AddRange(new[]
+            {
+                new EscrowTransaction { Id = Guid.NewGuid(), BookingId = booking.Id, Amount = 500000m, CommissionAmount = 100000m, ExpertReceivable = 400000m, EscrowStatus = EscrowStatus.Cancelled },
+                new EscrowTransaction { Id = Guid.NewGuid(), BookingId = booking.Id, Amount = 500000m, CommissionAmount = 100000m, ExpertReceivable = 400000m, EscrowStatus = EscrowStatus.Settled }
+            });
+
+            var result = await _service.GetTopPerformersAsync(bypassCache: true);
+
+            result.TopExperts.Should().HaveCount(1);
+            result.TopExperts[0].CompletedBookingsInPeriod.Should().Be(1);
+            result.TopExperts[0].NetRevenueInPeriod.Should().Be(400000m);
+            result.TopExperts[0].PlatformCommissionGenerated.Should().Be(100000m);
         }
     }
 }

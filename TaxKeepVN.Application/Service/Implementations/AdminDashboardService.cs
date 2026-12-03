@@ -17,6 +17,7 @@ namespace TaxKeepVN.Application.Service.Implementations
     {
         private const string CachePrefix = "taxkeep:admin_dashboard:";
         private const string ConfigCacheKey = "taxkeep:admin_dashboard:config";
+        private static readonly TimeSpan VietnamOffset = TimeSpan.FromHours(7);
         private static readonly string[] ValidGranularities = { "DAY", "WEEK", "MONTH" };
         private static readonly string[] ValidWidgets =
         {
@@ -137,7 +138,7 @@ namespace TaxKeepVN.Application.Service.Implementations
             var config = await GetConfigAsync();
             var (from, to) = ResolveAndValidateDateRange(fromDate, toDate, config);
 
-            var cacheKey = $"{CachePrefix}data:overview:{from:yyyyMMddHH}:{to:yyyyMMddHH}:{comparePrevious}";
+            var cacheKey = $"{CachePrefix}data:overview:{from.UtcDateTime:yyyyMMddHH}:{to.UtcDateTime:yyyyMMddHH}:{comparePrevious}";
             if (!bypassCache && config.CacheTtlSeconds > 0 && _redisCache != null)
             {
                 var cached = await _redisCache.GetAsync<AdminDashboardOverviewDto>(cacheKey);
@@ -207,9 +208,23 @@ namespace TaxKeepVN.Application.Service.Implementations
                             e.EscrowStatus == EscrowStatus.Disputed)
                 .Sum(e => e.Amount);
 
-            var refundedInPeriod = allEscrows
+            var escrowRefundedInPeriod = allEscrows
                 .Where(e => e.RefundAmount > 0 && (e.RefundedAt ?? e.UpdatedAt) >= from && (e.RefundedAt ?? e.UpdatedAt) <= to)
                 .Sum(e => e.RefundAmount);
+
+            var subRefundTxs = (await _unitOfWork.Repository<WalletTransaction>()
+                .FindAsync(t => t.TransactionType == "SUBSCRIPTION_REFUND" && t.Amount > 0 && t.CreatedAt >= from && t.CreatedAt <= to))
+                .ToList();
+            var refundedSubIdsWithTx = subRefundTxs
+                .Where(t => t.ReferenceId.HasValue)
+                .Select(t => t.ReferenceId!.Value)
+                .ToHashSet();
+            var subRefundFromTx = subRefundTxs.Sum(t => t.Amount);
+            var subRefundFallback = allSubs
+                .Where(s => IsRefundedSubscription(s) && !refundedSubIdsWithTx.Contains(s.Id) && s.UpdatedAt >= from && s.UpdatedAt <= to)
+                .Sum(s => s.AmountPaid);
+
+            var refundedInPeriod = escrowRefundedInPeriod + subRefundFromTx + subRefundFallback;
 
             var revenueKpi = new RevenueKpiSummaryDto
             {
@@ -276,7 +291,7 @@ namespace TaxKeepVN.Application.Service.Implementations
             var activeDependents = (await _unitOfWork.Repository<Dependent>()
                 .FindAsync(d => !d.IsDeleted)).ToList();
 
-            var currentMonth = DateTimeOffset.UtcNow.ToString("yyyy-MM", CultureInfo.InvariantCulture);
+            var currentMonth = DateTimeOffset.UtcNow.ToOffset(VietnamOffset).ToString("yyyy-MM", CultureInfo.InvariantCulture);
             var currentQuotaUsages = (await _unitOfWork.Repository<SubscriptionQuotaUsage>()
                 .FindAsync(q => q.PeriodMonth == currentMonth)).ToList();
 
@@ -362,9 +377,14 @@ namespace TaxKeepVN.Application.Service.Implementations
             var pendingAiGroups = (await _unitOfWork.Repository<DependentGroupCatalog>()
                 .FindAsync(g => !g.IsActive && g.Source == "AI")).ToList();
 
-            // 6. Chứng chỉ chuyên gia đang chờ thẩm định
-            var pendingCerts = (await _unitOfWork.Repository<ExpertApplicationCertificate>()
-                .FindAsync(c => c.VerificationStatus == CertificateVerificationStatus.PendingVerification)).ToList();
+            // 6. Chứng chỉ chuyên gia đang chờ thẩm định (chỉ đếm chứng chỉ thuộc hồ sơ đang PendingReview)
+            var pendingAppIds = pendingApps.Select(a => a.Id).ToHashSet();
+            var pendingCerts = pendingAppIds.Count == 0
+                ? new List<ExpertApplicationCertificate>()
+                : (await _unitOfWork.Repository<ExpertApplicationCertificate>()
+                    .FindAsync(c => c.VerificationStatus == CertificateVerificationStatus.PendingVerification))
+                    .Where(c => pendingAppIds.Contains(c.ApplicationId))
+                    .ToList();
 
             var items = new List<ActionQueueItemDto>
             {
@@ -480,7 +500,7 @@ namespace TaxKeepVN.Application.Service.Implementations
                 throw new BadRequestException("INVALID_GRANULARITY",
                     "granularity chỉ chấp nhận: DAY, WEEK, MONTH.");
 
-            var cacheKey = $"{CachePrefix}data:revenue_trends:{from:yyyyMMddHH}:{to:yyyyMMddHH}:{resolvedGranularity}";
+            var cacheKey = $"{CachePrefix}data:revenue_trends:{from.UtcDateTime:yyyyMMddHH}:{to.UtcDateTime:yyyyMMddHH}:{resolvedGranularity}";
             if (!bypassCache && config.CacheTtlSeconds > 0 && _redisCache != null)
             {
                 var cached = await _redisCache.GetAsync<AdminRevenueTrendsDto>(cacheKey);
@@ -505,6 +525,17 @@ namespace TaxKeepVN.Application.Service.Implementations
 
             var refundedEscrowsInPeriod = allEscrows
                 .Where(e => e.RefundAmount > 0 && (e.RefundedAt ?? e.UpdatedAt) >= from && (e.RefundedAt ?? e.UpdatedAt) <= to)
+                .ToList();
+
+            var subRefundTxsInPeriod = (await _unitOfWork.Repository<WalletTransaction>()
+                .FindAsync(t => t.TransactionType == "SUBSCRIPTION_REFUND" && t.Amount > 0 && t.CreatedAt >= from && t.CreatedAt <= to))
+                .ToList();
+            var refundedSubIdsWithTx = subRefundTxsInPeriod
+                .Where(t => t.ReferenceId.HasValue)
+                .Select(t => t.ReferenceId!.Value)
+                .ToHashSet();
+            var refundedSubsFallbackInPeriod = allSubs
+                .Where(s => IsRefundedSubscription(s) && !refundedSubIdsWithTx.Contains(s.Id) && s.UpdatedAt >= from && s.UpdatedAt <= to)
                 .ToList();
 
             // Build time-series buckets
@@ -541,6 +572,20 @@ namespace TaxKeepVN.Application.Service.Implementations
                 var label = FormatBucketLabel(refEsc.RefundedAt ?? refEsc.UpdatedAt, resolvedGranularity);
                 var pt = GetOrCreateBucket(label);
                 pt.RefundedAmount += refEsc.RefundAmount;
+            }
+
+            foreach (var refTx in subRefundTxsInPeriod)
+            {
+                var label = FormatBucketLabel(refTx.CreatedAt, resolvedGranularity);
+                var pt = GetOrCreateBucket(label);
+                pt.RefundedAmount += refTx.Amount;
+            }
+
+            foreach (var refSub in refundedSubsFallbackInPeriod)
+            {
+                var label = FormatBucketLabel(refSub.UpdatedAt, resolvedGranularity);
+                var pt = GetOrCreateBucket(label);
+                pt.RefundedAmount += refSub.AmountPaid;
             }
 
             foreach (var pt in buckets.Values)
@@ -591,7 +636,9 @@ namespace TaxKeepVN.Application.Service.Implementations
                 {
                     TotalAvailableBalance = allWallets.Sum(w => w.AvailableBalance),
                     TotalFrozenBalance = allWallets.Sum(w => w.FrozenBalance),
-                    TotalExpertEarnedAllTime = allWallets.Sum(w => w.TotalEarned),
+                    TotalExpertEarnedAllTime = allWallets
+                        .Where(w => string.Equals(w.WalletType, "EXPERT", StringComparison.OrdinalIgnoreCase))
+                        .Sum(w => w.TotalEarned),
                     TotalWithdrawnCompletedInPeriod = completedWithdrawalsInPeriod,
                     PendingWithdrawalAmount = pendingWithdrawals.Sum(w => w.Amount),
                     PendingWithdrawalCount = pendingWithdrawals.Count
@@ -618,9 +665,9 @@ namespace TaxKeepVN.Application.Service.Implementations
         {
             var config = await GetConfigAsync();
             var (from, to) = ResolveAndValidateDateRange(fromDate, toDate, config);
-            var targetYear = taxYear ?? DateTime.UtcNow.Year;
+            var targetYear = taxYear ?? DateTimeOffset.UtcNow.ToOffset(VietnamOffset).Year;
 
-            var cacheKey = $"{CachePrefix}data:operations:{targetYear}:{from:yyyyMMddHH}:{to:yyyyMMddHH}";
+            var cacheKey = $"{CachePrefix}data:operations:{targetYear}:{from.UtcDateTime:yyyyMMddHH}:{to.UtcDateTime:yyyyMMddHH}";
             if (!bypassCache && config.CacheTtlSeconds > 0 && _redisCache != null)
             {
                 var cached = await _redisCache.GetAsync<AdminOperationsMetricsDto>(cacheKey);
@@ -702,7 +749,7 @@ namespace TaxKeepVN.Application.Service.Implementations
             };
 
             // 4. AI & OCR Quota Usage for current month
-            var currentMonth = DateTimeOffset.UtcNow.ToString("yyyy-MM", CultureInfo.InvariantCulture);
+            var currentMonth = DateTimeOffset.UtcNow.ToOffset(VietnamOffset).ToString("yyyy-MM", CultureInfo.InvariantCulture);
             var quotaUsages = (await _unitOfWork.Repository<SubscriptionQuotaUsage>()
                 .FindAsync(q => q.PeriodMonth == currentMonth)).ToList();
             var activeSubs = (await _unitOfWork.Repository<UserSubscription>()
@@ -771,7 +818,7 @@ namespace TaxKeepVN.Application.Service.Implementations
             var config = await GetConfigAsync();
             var (from, to) = ResolveAndValidateDateRange(fromDate, toDate, config);
 
-            var cacheKey = $"{CachePrefix}data:top_performers:{from:yyyyMMddHH}:{to:yyyyMMddHH}";
+            var cacheKey = $"{CachePrefix}data:top_performers:{from.UtcDateTime:yyyyMMddHH}:{to.UtcDateTime:yyyyMMddHH}";
             if (!bypassCache && config.CacheTtlSeconds > 0 && _redisCache != null)
             {
                 var cached = await _redisCache.GetAsync<AdminTopPerformersDto>(cacheKey);
@@ -784,7 +831,9 @@ namespace TaxKeepVN.Application.Service.Implementations
             var specializations = (await _unitOfWork.Repository<Specialization>().GetAllAsync()).ToDictionary(s => s.Id);
             var bookingsInPeriod = (await _unitOfWork.Repository<Booking>()
                 .FindAsync(b => b.CreatedAt >= from && b.CreatedAt <= to)).ToList();
-            var escrows = (await _unitOfWork.Repository<EscrowTransaction>().GetAllAsync()).ToDictionary(e => e.BookingId);
+            var escrowsByBooking = (await _unitOfWork.Repository<EscrowTransaction>().GetAllAsync())
+                .GroupBy(e => e.BookingId)
+                .ToDictionary(g => g.Key, g => g.ToList());
 
             // 1. Top Experts
             var expertStats = new Dictionary<Guid, (int completed, decimal netRev, decimal commission)>();
@@ -793,19 +842,21 @@ namespace TaxKeepVN.Application.Service.Implementations
                 if (!expertSlots.TryGetValue(booking.ExpertSlotId, out var expertProfileId)) continue;
                 var isCompleted = booking.Status == BookingStatus.COMPLETED || booking.Status == BookingStatus.SETTLED;
 
-                escrows.TryGetValue(booking.Id, out var escrow);
-                var hasEarnedEscrow = escrow != null &&
-                    (escrow.EscrowStatus == EscrowStatus.Settled ||
-                     escrow.EscrowStatus == EscrowStatus.CoolingDown ||
-                     escrow.EscrowStatus == EscrowStatus.HeldInEscrow);
+                escrowsByBooking.TryGetValue(booking.Id, out var bookingEscrows);
+                var earnedEscrows = bookingEscrows?
+                    .Where(e => e.EscrowStatus == EscrowStatus.Settled ||
+                                e.EscrowStatus == EscrowStatus.CoolingDown ||
+                                e.EscrowStatus == EscrowStatus.HeldInEscrow)
+                    .ToList();
+                var hasEarnedEscrow = earnedEscrows != null && earnedEscrows.Count > 0;
 
                 if (!isCompleted && !hasEarnedEscrow) continue;
 
                 expertStats.TryGetValue(expertProfileId, out var cur);
                 expertStats[expertProfileId] = (
                     cur.completed + (isCompleted ? 1 : 0),
-                    cur.netRev + (hasEarnedEscrow ? escrow!.ExpertReceivable : 0m),
-                    cur.commission + (hasEarnedEscrow ? escrow!.CommissionAmount : 0m)
+                    cur.netRev + (hasEarnedEscrow ? earnedEscrows!.Sum(e => e.ExpertReceivable) : 0m),
+                    cur.commission + (hasEarnedEscrow ? earnedEscrows!.Sum(e => e.CommissionAmount) : 0m)
                 );
             }
 
@@ -1001,7 +1052,14 @@ namespace TaxKeepVN.Application.Service.Implementations
         private static bool IsPaidSubscription(UserSubscription sub)
         {
             return sub.AmountPaid > 0m &&
-                   string.Equals(sub.PaymentStatus, "paid", StringComparison.OrdinalIgnoreCase);
+                   (string.Equals(sub.PaymentStatus, "paid", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(sub.PaymentStatus, "refunded", StringComparison.OrdinalIgnoreCase));
+        }
+
+        private static bool IsRefundedSubscription(UserSubscription sub)
+        {
+            return sub.AmountPaid > 0m &&
+                   string.Equals(sub.PaymentStatus, "refunded", StringComparison.OrdinalIgnoreCase);
         }
 
         private static decimal CalcGrowthPercent(decimal current, decimal previous)
@@ -1021,12 +1079,13 @@ namespace TaxKeepVN.Application.Service.Implementations
 
         private static string FormatBucketLabel(DateTimeOffset timestamp, string granularity)
         {
-            var utc = timestamp.UtcDateTime;
+            // Quy đổi sang giờ Việt Nam (UTC+7) để giao dịch từ 00:00-06:59 sáng VN không bị đẩy lùi về ngày hôm trước
+            var vnTime = timestamp.ToOffset(VietnamOffset).DateTime;
             return granularity switch
             {
-                "MONTH" => utc.ToString("yyyy-MM", CultureInfo.InvariantCulture),
-                "WEEK" => $"{ISOWeek.GetYear(utc)}-W{ISOWeek.GetWeekOfYear(utc):D2}",
-                _ => utc.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+                "MONTH" => vnTime.ToString("yyyy-MM", CultureInfo.InvariantCulture),
+                "WEEK" => $"{ISOWeek.GetYear(vnTime)}-W{ISOWeek.GetWeekOfYear(vnTime):D2}",
+                _ => vnTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
             };
         }
 

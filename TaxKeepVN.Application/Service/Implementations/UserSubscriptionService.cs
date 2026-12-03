@@ -200,6 +200,48 @@ namespace TaxKeepVN.Application.Service.Implementations
                         CreatedAt = now
                     });
 
+                    // 2.1 Ghi nhận doanh thu gói vào Ví Nền Tảng (Platform Wallet) để đồng nhất với VNPay/VietQR
+                    if (price > 0)
+                    {
+                        var platCandidates = await _unitOfWork.Repository<UserWallet>().FindAsync(w => w.WalletType == "PLATFORM");
+                        var platformWallet = platCandidates?.FirstOrDefault(w =>
+                            string.Equals(w.WalletType, "PLATFORM", StringComparison.OrdinalIgnoreCase));
+
+                        if (platformWallet == null &&
+                            _unitOfWork.Repository<User>() != null &&
+                            _unitOfWork.Repository<EscrowTransaction>() != null)
+                        {
+                            var createdPlat = await BookingHelper.GetOrCreatePlatformWalletAsync(_unitOfWork, userId);
+                            if (string.Equals(createdPlat.WalletType, "PLATFORM", StringComparison.OrdinalIgnoreCase))
+                            {
+                                platformWallet = createdPlat;
+                            }
+                        }
+
+                        if (platformWallet != null)
+                        {
+                            var platBefore = platformWallet.AvailableBalance;
+                            platformWallet.AvailableBalance += price;
+                            platformWallet.TotalEarned += price;
+                            platformWallet.UpdatedAt = now;
+                            _unitOfWork.Repository<UserWallet>().Update(platformWallet);
+
+                            await _unitOfWork.Repository<WalletTransaction>().AddAsync(new WalletTransaction
+                            {
+                                Id = Guid.NewGuid(),
+                                WalletId = platformWallet.Id,
+                                UserId = platformWallet.UserId,
+                                Amount = price,
+                                BalanceBefore = platBefore,
+                                BalanceAfter = platformWallet.AvailableBalance,
+                                TransactionType = "SUBSCRIPTION_REVENUE",
+                                ReferenceId = subId,
+                                Description = $"Doanh thu gói {plan.Name} qua số dư ví đơn #{orderCode}",
+                                CreatedAt = now
+                            });
+                        }
+                    }
+
                     // 3. Huỷ/Hết hạn các gói cũ
                     await DeactivateCurrentActiveSubscriptionsAsync(userId);
 

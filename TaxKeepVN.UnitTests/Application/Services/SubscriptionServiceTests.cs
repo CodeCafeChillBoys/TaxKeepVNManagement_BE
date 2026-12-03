@@ -496,6 +496,41 @@ namespace TaxKeepVN.UnitTests.Application.Services
         }
 
         [Fact]
+        public async Task PurchaseAsync_WhenWalletPaymentAndPlatformWalletExists_CreditsPlatformWalletAndRecordsRevenueTx()
+        {
+            var userId = Guid.NewGuid();
+            var adminId = Guid.NewGuid();
+            var plan = new SubscriptionPlan { Id = Guid.NewGuid(), Name = "Standard", PriceMonthly = 49000m, IsActive = true };
+            var userWallet = new UserWallet { Id = Guid.NewGuid(), UserId = userId, WalletType = "USER", AvailableBalance = 100000m };
+            var platformWallet = new UserWallet { Id = Guid.NewGuid(), UserId = adminId, WalletType = "PLATFORM", AvailableBalance = 1000000m, TotalEarned = 1000000m };
+            var allWallets = new List<UserWallet> { userWallet, platformWallet };
+
+            _mockPlanRepo.Setup(r => r.GetByIdAsync(plan.Id)).ReturnsAsync(plan);
+            _mockWalletRepo.Setup(r => r.FindAsync(It.IsAny<Expression<Func<UserWallet, bool>>>()))
+                .ReturnsAsync((Expression<Func<UserWallet, bool>> pred) => allWallets.Where(pred.Compile()).ToList());
+            _mockSubRepo.Setup(r => r.FindAsync(It.IsAny<Expression<Func<UserSubscription, bool>>>()))
+                .ReturnsAsync(new List<UserSubscription>());
+
+            var service = new UserSubscriptionService(_mockUnitOfWork.Object, _mockConfig.Object, new Mock<ISubscriptionPlanService>().Object, _mockLogger.Object);
+
+            var res = await service.PurchaseAsync(userId, new PurchaseSubscriptionRequest
+            {
+                PlanId = plan.Id,
+                BillingCycle = "monthly",
+                PaymentMethod = "WALLET"
+            });
+
+            res.IsCompleted.Should().BeTrue();
+            userWallet.AvailableBalance.Should().Be(51000m);
+            platformWallet.AvailableBalance.Should().Be(1049000m);
+            platformWallet.TotalEarned.Should().Be(1049000m);
+            _mockTxnRepo.Verify(r => r.AddAsync(It.Is<WalletTransaction>(t =>
+                t.WalletId == platformWallet.Id &&
+                t.TransactionType == "SUBSCRIPTION_REVENUE" &&
+                t.Amount == 49000m)), Times.Once);
+        }
+
+        [Fact]
         public async Task PurchaseAsync_WhenWalletYearly_ShouldUseYearlyPriceAndExpireInOneYear()
         {
             var userId = Guid.NewGuid();
