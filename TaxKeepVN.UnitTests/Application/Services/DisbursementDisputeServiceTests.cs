@@ -1341,6 +1341,126 @@ namespace TaxKeepVN.UnitTests.Application.Services
             result.Items[0].Status.Should().Be("PENDING");
         }
 
+        [Fact]
+        public async Task UTCID32_GetMyWalletAsync_SecondAdmin_ReturnsSharedPlatformWallet()
+        {
+            var admin1Id = Guid.NewGuid();
+            var admin2Id = Guid.NewGuid();
+            var platformWalletId = Guid.NewGuid();
+
+            var mockUserRepo = new Mock<IGenericRepository<User>>();
+            mockUserRepo.Setup(r => r.GetByIdAsync(admin2Id))
+                .ReturnsAsync(new User { UserId = admin2Id, UserRole = "admin", FullName = "Second Admin" });
+            _mockUnitOfWork.Setup(u => u.Repository<User>()).Returns(mockUserRepo.Object);
+
+            var sharedPlatformWallet = new UserWallet
+            {
+                Id = platformWalletId,
+                UserId = admin1Id,
+                WalletType = "PLATFORM",
+                AvailableBalance = 3566600m,
+                TotalEarned = 3566600m
+            };
+
+            var wallets = new List<UserWallet> { sharedPlatformWallet };
+            _mockWalletRepo.Setup(r => r.FindAsync(It.IsAny<Expression<Func<UserWallet, bool>>>()))
+                .ReturnsAsync((Expression<Func<UserWallet, bool>> pred) => wallets.Where(pred.Compile()).ToList());
+
+            var txs = new List<WalletTransaction>
+            {
+                new WalletTransaction
+                {
+                    Id = Guid.NewGuid(),
+                    WalletId = platformWalletId,
+                    UserId = admin1Id,
+                    Amount = 990000m,
+                    TransactionType = "SUBSCRIPTION_REVENUE",
+                    CreatedAt = DateTimeOffset.UtcNow
+                }
+            };
+            var mockWalletTxRepo = new Mock<IGenericRepository<WalletTransaction>>();
+            mockWalletTxRepo.Setup(r => r.FindAsync(It.IsAny<Expression<Func<WalletTransaction, bool>>>()))
+                .ReturnsAsync((Expression<Func<WalletTransaction, bool>> pred) => txs.Where(pred.Compile()).ToList());
+            _mockUnitOfWork.Setup(u => u.Repository<WalletTransaction>()).Returns(mockWalletTxRepo.Object);
+
+            var result = await _service.GetMyWalletAsync(admin2Id);
+
+            result.Id.Should().Be(platformWalletId);
+            result.WalletType.Should().Be("PLATFORM");
+            result.AvailableBalance.Should().Be(3566600m);
+            result.RecentTransactions.Should().ContainSingle();
+            _mockWalletRepo.Verify(r => r.AddAsync(It.IsAny<UserWallet>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task UTCID33_GetMyWalletTransactionsAsync_SecondAdmin_ReturnsSharedPlatformWalletTransactions()
+        {
+            var admin1Id = Guid.NewGuid();
+            var admin2Id = Guid.NewGuid();
+            var platformWalletId = Guid.NewGuid();
+
+            var mockUserRepo = new Mock<IGenericRepository<User>>();
+            mockUserRepo.Setup(r => r.GetByIdAsync(admin2Id))
+                .ReturnsAsync(new User { UserId = admin2Id, UserRole = "admin", FullName = "Second Admin" });
+            _mockUnitOfWork.Setup(u => u.Repository<User>()).Returns(mockUserRepo.Object);
+
+            var sharedPlatformWallet = new UserWallet
+            {
+                Id = platformWalletId,
+                UserId = admin1Id,
+                WalletType = "PLATFORM",
+                AvailableBalance = 3566600m,
+                TotalEarned = 3566600m
+            };
+
+            var wallets = new List<UserWallet> { sharedPlatformWallet };
+            _mockWalletRepo.Setup(r => r.FindAsync(It.IsAny<Expression<Func<UserWallet, bool>>>()))
+                .ReturnsAsync((Expression<Func<UserWallet, bool>> pred) => wallets.Where(pred.Compile()).ToList());
+
+            var txs = new List<WalletTransaction>
+            {
+                new WalletTransaction { Id = Guid.NewGuid(), WalletId = platformWalletId, UserId = admin1Id, Amount = 54000m, TransactionType = "COMMISSION_EARNED", CreatedAt = DateTimeOffset.UtcNow },
+                new WalletTransaction { Id = Guid.NewGuid(), WalletId = Guid.NewGuid(), UserId = Guid.NewGuid(), Amount = 100000m, TransactionType = "TOPUP", CreatedAt = DateTimeOffset.UtcNow }
+            };
+            var mockWalletTxRepo = new Mock<IGenericRepository<WalletTransaction>>();
+            mockWalletTxRepo.Setup(r => r.FindAsync(It.IsAny<Expression<Func<WalletTransaction, bool>>>()))
+                .ReturnsAsync((Expression<Func<WalletTransaction, bool>> pred) => txs.Where(pred.Compile()).ToList());
+            _mockUnitOfWork.Setup(u => u.Repository<WalletTransaction>()).Returns(mockWalletTxRepo.Object);
+
+            var result = await _service.GetMyWalletTransactionsAsync(admin2Id, page: 1, size: 10);
+
+            result.Items.Should().ContainSingle();
+            result.Items[0].WalletId.Should().Be(platformWalletId);
+            result.Items[0].TransactionType.Should().Be("COMMISSION_EARNED");
+        }
+
+        [Fact]
+        public async Task UTCID34_GetMyWalletAsync_NonAdminRequestingPlatformWallet_FallsBackToUserWallet()
+        {
+            var taxpayerId = Guid.NewGuid();
+            var mockUserRepo = new Mock<IGenericRepository<User>>();
+            mockUserRepo.Setup(r => r.GetByIdAsync(taxpayerId))
+                .ReturnsAsync(new User { UserId = taxpayerId, UserRole = "taxpayer", FullName = "Taxpayer" });
+            _mockUnitOfWork.Setup(u => u.Repository<User>()).Returns(mockUserRepo.Object);
+
+            var wallets = new List<UserWallet>();
+            _mockWalletRepo.Setup(r => r.FindAsync(It.IsAny<Expression<Func<UserWallet, bool>>>()))
+                .ReturnsAsync((Expression<Func<UserWallet, bool>> pred) => wallets.Where(pred.Compile()).ToList());
+            _mockWalletRepo.Setup(r => r.AddAsync(It.IsAny<UserWallet>()))
+                .Callback<UserWallet>(w => wallets.Add(w))
+                .Returns(Task.CompletedTask);
+
+            var mockWalletTxRepo = new Mock<IGenericRepository<WalletTransaction>>();
+            mockWalletTxRepo.Setup(r => r.FindAsync(It.IsAny<Expression<Func<WalletTransaction, bool>>>()))
+                .ReturnsAsync(new List<WalletTransaction>());
+            _mockUnitOfWork.Setup(u => u.Repository<WalletTransaction>()).Returns(mockWalletTxRepo.Object);
+
+            var result = await _service.GetMyWalletAsync(taxpayerId, "PLATFORM");
+
+            result.WalletType.Should().Be("USER");
+            wallets.Should().NotContain(w => w.WalletType == "PLATFORM");
+        }
+
         #endregion
     }
 }

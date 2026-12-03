@@ -698,19 +698,27 @@ namespace TaxKeepVN.Application.Service.Implementations
             var user = await _unitOfWork.Repository<User>().GetByIdAsync(userId)
                 ?? throw new NotFoundException("Không tìm thấy thông tin người dùng.");
 
+            var isAdmin = string.Equals(user.UserRole, "admin", StringComparison.OrdinalIgnoreCase) ||
+                          string.Equals(user.Role?.Code, "admin", StringComparison.OrdinalIgnoreCase);
             var isExpert = string.Equals(user.UserRole, "expert", StringComparison.OrdinalIgnoreCase);
 
             var type = !string.IsNullOrWhiteSpace(walletType)
                 ? walletType.Trim().ToUpperInvariant()
-                : (isExpert ? "EXPERT" : "USER");
+                : (isAdmin ? "PLATFORM" : (isExpert ? "EXPERT" : "USER"));
 
-            // Nếu người dùng không phải Chuyên gia mà yêu cầu xem ví EXPERT -> Tự động chuyển về ví USER để tránh tạo bản ghi ví rác
+            // Chặn non-admin truy cập hoặc tạo ví PLATFORM rác; chặn non-expert tạo ví EXPERT rác
+            if (type == "PLATFORM" && !isAdmin)
+            {
+                type = isExpert ? "EXPERT" : "USER";
+            }
             if (type == "EXPERT" && !isExpert)
             {
                 type = "USER";
             }
 
-            var wallet = await GetOrCreateWalletAsync(userId, type);
+            var wallet = (type == "PLATFORM" && isAdmin)
+                ? await BookingHelper.GetOrCreatePlatformWalletAsync(_unitOfWork, userId)
+                : await GetOrCreateWalletAsync(userId, type);
 
             var walletTransactions = (await _unitOfWork.Repository<WalletTransaction>().FindAsync(t => t.WalletId == wallet.Id))
                 .Select(t => new WalletTransactionResponse
@@ -792,9 +800,22 @@ namespace TaxKeepVN.Application.Service.Implementations
             var user = await _unitOfWork.Repository<User>().GetByIdAsync(userId)
                 ?? throw new NotFoundException("Không tìm thấy thông tin người dùng.");
 
+            var isAdmin = string.Equals(user.UserRole, "admin", StringComparison.OrdinalIgnoreCase) ||
+                          string.Equals(user.Role?.Code, "admin", StringComparison.OrdinalIgnoreCase);
             var isExpert = string.Equals(user.UserRole, "expert", StringComparison.OrdinalIgnoreCase);
 
-            var allTx = (await _unitOfWork.Repository<WalletTransaction>().FindAsync(t => t.UserId == userId))
+            IEnumerable<WalletTransaction> rawTx;
+            if (isAdmin)
+            {
+                var platformWallet = await BookingHelper.GetOrCreatePlatformWalletAsync(_unitOfWork, userId);
+                rawTx = await _unitOfWork.Repository<WalletTransaction>().FindAsync(t => t.WalletId == platformWallet.Id);
+            }
+            else
+            {
+                rawTx = await _unitOfWork.Repository<WalletTransaction>().FindAsync(t => t.UserId == userId);
+            }
+
+            var allTx = rawTx
                 .Select(t => new WalletTransactionResponse
                 {
                     Id = t.Id,
@@ -1284,11 +1305,23 @@ namespace TaxKeepVN.Application.Service.Implementations
         private async Task<UserWallet> GetOrCreateWalletAsync(Guid userId, string walletType)
         {
             var user = await _unitOfWork.Repository<User>().GetByIdAsync(userId);
+            var isAdmin = user != null && (string.Equals(user.UserRole, "admin", StringComparison.OrdinalIgnoreCase) ||
+                                           string.Equals(user.Role?.Code, "admin", StringComparison.OrdinalIgnoreCase));
             var isExpert = user != null && string.Equals(user.UserRole, "expert", StringComparison.OrdinalIgnoreCase);
 
-            var resolvedType = (walletType.Equals("EXPERT", StringComparison.OrdinalIgnoreCase) && !isExpert)
+            var requested = walletType.Trim().ToUpperInvariant();
+            if (requested == "PLATFORM")
+            {
+                if (isAdmin)
+                {
+                    return await BookingHelper.GetOrCreatePlatformWalletAsync(_unitOfWork, userId);
+                }
+                requested = isExpert ? "EXPERT" : "USER";
+            }
+
+            var resolvedType = (requested == "EXPERT" && !isExpert)
                 ? "USER"
-                : walletType.Trim().ToUpperInvariant();
+                : requested;
 
             var wallets = await _unitOfWork.Repository<UserWallet>().FindAsync(w => w.UserId == userId && w.WalletType == resolvedType);
             var wallet = wallets.FirstOrDefault();
