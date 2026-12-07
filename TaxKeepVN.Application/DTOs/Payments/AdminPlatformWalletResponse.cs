@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using TaxKeepVN.Application.DTOs.Wallets;
 using TaxKeepVN.Domain.Enums;
@@ -107,6 +107,7 @@ namespace TaxKeepVN.Application.DTOs.Payments
         public int SettledCount { get; set; }
         public int RefundedCount { get; set; }
         public int PartiallyRefundedCount { get; set; }
+        public int DisputedCount { get; set; }
         public int CancelledCount { get; set; }
     }
 }
