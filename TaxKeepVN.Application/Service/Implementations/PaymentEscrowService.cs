@@ -790,30 +790,55 @@ namespace TaxKeepVN.Application.Service.Implementations
             var allEscrows = (await _unitOfWork.Repository<EscrowTransaction>().GetAllAsync()).ToList();
             var allBookings = (await _unitOfWork.Repository<Booking>().GetAllAsync()).ToDictionary(b => b.Id);
 
-            // 1. Quỹ tạm giữ Escrow hiện tại (HeldInEscrow + CoolingDown)
+            // 1. Quỹ tạm giữ Escrow hiện tại (HeldInEscrow + CoolingDown + Disputed đang đóng băng chờ xử lý)
             var activeEscrowItems = allEscrows
-                .Where(e => e.EscrowStatus == EscrowStatus.HeldInEscrow || e.EscrowStatus == EscrowStatus.CoolingDown)
+                .Where(e => e.EscrowStatus == EscrowStatus.HeldInEscrow ||
+                            e.EscrowStatus == EscrowStatus.CoolingDown ||
+                            e.EscrowStatus == EscrowStatus.Disputed)
                 .ToList();
 
             var escrowHoldingBalance = activeEscrowItems.Sum(e => e.Amount);
             var pendingExpertReceivable = activeEscrowItems.Sum(e => e.ExpertReceivable);
             var pendingPlatformCommission = activeEscrowItems.Sum(e => e.CommissionAmount);
 
-            // 2. Doanh thu hoa hồng thực nhận từ các ca đã kết toán Settled
+            // 2. Doanh thu hoa hồng thực nhận & tiền đã giải ngân cho chuyên gia (Settled + phần chia từ PartiallyRefunded)
             var settledItems = allEscrows.Where(e => e.EscrowStatus == EscrowStatus.Settled).ToList();
-            var realizedPlatformRevenue = settledItems.Sum(e => e.CommissionAmount);
-            var totalSettledToExperts = settledItems.Sum(e => e.ExpertReceivable);
+            var partialItems = allEscrows.Where(e => e.EscrowStatus == EscrowStatus.PartiallyRefunded).ToList();
+
+            decimal partialPlatformRevenue = 0m;
+            decimal partialExpertSettled = 0m;
+            foreach (var p in partialItems)
+            {
+                var remaining = Math.Max(0m, p.Amount - p.RefundAmount);
+                if (p.SettledAt.HasValue)
+                {
+                    var fee = Math.Round(remaining * (p.CommissionRate / 100m), 2);
+                    partialPlatformRevenue += fee;
+                    partialExpertSettled += remaining - fee;
+                }
+                else
+                {
+                    // Khách hủy lịch cận giờ (chưa diễn ra ca tư vấn): phần phí phạt không hoàn thuộc về sàn
+                    partialPlatformRevenue += remaining;
+                }
+            }
+
+            var realizedPlatformRevenue = settledItems.Sum(e => e.CommissionAmount) + partialPlatformRevenue;
+            var totalSettledToExperts = settledItems.Sum(e => e.ExpertReceivable) + partialExpertSettled;
 
             // Doanh thu hoa hồng lũy kế (Đã kết toán + Đang tạm giữ trong Escrow)
             var totalAccumulatedRevenue = realizedPlatformRevenue + pendingPlatformCommission;
 
-            // 3. Tổng tiền đã hoàn trả cho người nộp thuế
-            var totalRefundedToTaxpayers = allEscrows.Sum(e => e.RefundAmount);
+            // 3. Tổng tiền đã hoàn trả cho người nộp thuế (chỉ tính các giao dịch ở trạng thái Refunded hoặc PartiallyRefunded)
+            var totalRefundedToTaxpayers = allEscrows
+                .Where(e => e.EscrowStatus == EscrowStatus.Refunded || e.EscrowStatus == EscrowStatus.PartiallyRefunded)
+                .Sum(e => e.RefundAmount);
 
-            // 4. Tổng dòng tiền GMV (Tất cả tiền thực nạp vào sàn: HeldInEscrow, CoolingDown, Settled, Refunded, PartiallyRefunded)
+            // 4. Tổng dòng tiền GMV (Tất cả tiền khách đã thực thanh toán vào sàn: HeldInEscrow, CoolingDown, Disputed, Settled, Refunded, PartiallyRefunded)
             var paidItems = allEscrows
                 .Where(e => e.EscrowStatus == EscrowStatus.HeldInEscrow || 
                             e.EscrowStatus == EscrowStatus.CoolingDown || 
+                            e.EscrowStatus == EscrowStatus.Disputed ||
                             e.EscrowStatus == EscrowStatus.Settled || 
                             e.EscrowStatus == EscrowStatus.Refunded || 
                             e.EscrowStatus == EscrowStatus.PartiallyRefunded)
@@ -830,6 +855,7 @@ namespace TaxKeepVN.Application.Service.Implementations
                 SettledCount = allEscrows.Count(e => e.EscrowStatus == EscrowStatus.Settled),
                 RefundedCount = allEscrows.Count(e => e.EscrowStatus == EscrowStatus.Refunded),
                 PartiallyRefundedCount = allEscrows.Count(e => e.EscrowStatus == EscrowStatus.PartiallyRefunded),
+                DisputedCount = allEscrows.Count(e => e.EscrowStatus == EscrowStatus.Disputed),
                 CancelledCount = allEscrows.Count(e => e.EscrowStatus == EscrowStatus.Cancelled)
             };
 

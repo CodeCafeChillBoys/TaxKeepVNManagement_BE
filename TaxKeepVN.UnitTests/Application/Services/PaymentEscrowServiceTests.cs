@@ -238,6 +238,65 @@ namespace TaxKeepVN.UnitTests.Application.Services
             result.RealizedPlatformRevenue.Should().Be(30000);
         }
 
+        [Fact]
+        public async Task UTCID08B_GetAdminPlatformWalletAsync_IncludesDisputedAndPartiallyRefundedAndBalancesLedger()
+        {
+            var adminId = Guid.NewGuid();
+            var platformWallet = new UserWallet { Id = Guid.NewGuid(), WalletType = "PLATFORM", AvailableBalance = 3566600m };
+            var mockWalletRepo = new Mock<IGenericRepository<UserWallet>>();
+            mockWalletRepo.Setup(r => r.FindAsync(It.IsAny<Expression<Func<UserWallet, bool>>>()))
+                .ReturnsAsync(new List<UserWallet> { platformWallet });
+            _mockUnitOfWork.Setup(u => u.Repository<UserWallet>()).Returns(mockWalletRepo.Object);
+
+            var mockPolicyRepo = new Mock<IGenericRepository<ConsultationPlatformPolicy>>();
+            mockPolicyRepo.Setup(r => r.FindAsync(It.IsAny<Expression<Func<ConsultationPlatformPolicy, bool>>>()))
+                .ReturnsAsync(new List<ConsultationPlatformPolicy> { new ConsultationPlatformPolicy { Id = 1, IsActive = true, PlatformCommissionRatePercent = 20m } });
+            _mockUnitOfWork.Setup(u => u.Repository<ConsultationPlatformPolicy>()).Returns(mockPolicyRepo.Object);
+
+            var escrows = new List<EscrowTransaction>
+            {
+                // Đang tranh chấp (Disputed): giữ trong EscrowHoldingBalance
+                new EscrowTransaction { Amount = 600000m, CommissionRate = 20m, CommissionAmount = 120000m, ExpertReceivable = 480000m, EscrowStatus = EscrowStatus.Disputed },
+                // Đã tất toán (Settled)
+                new EscrowTransaction { Amount = 1000000m, CommissionRate = 20m, CommissionAmount = 200000m, ExpertReceivable = 800000m, RefundAmount = 999999m /* stale refund should be ignored */, EscrowStatus = EscrowStatus.Settled },
+                // Hoàn 1 phần do phán quyết tranh chấp (PartiallyRefunded có SettledAt != null - hoàn 60% = 1.2M, còn 800k chia 20% sàn = 160k, 80% chuyên gia = 640k)
+                new EscrowTransaction { Amount = 2000000m, CommissionRate = 20m, CommissionAmount = 400000m, ExpertReceivable = 1600000m, RefundAmount = 1200000m, SettledAt = DateTimeOffset.UtcNow, EscrowStatus = EscrowStatus.PartiallyRefunded },
+                // Hoàn 1 phần do khách hủy lịch cận giờ (PartiallyRefunded có SettledAt == null - hoàn 50% = 200k, phí phạt 200k thuộc về sàn, chuyên gia 0đ)
+                new EscrowTransaction { Amount = 400000m, CommissionRate = 20m, CommissionAmount = 80000m, ExpertReceivable = 320000m, RefundAmount = 200000m, SettledAt = null, EscrowStatus = EscrowStatus.PartiallyRefunded },
+                // Hoàn toàn phần (Refunded)
+                new EscrowTransaction { Amount = 500000m, CommissionRate = 20m, CommissionAmount = 100000m, ExpertReceivable = 400000m, RefundAmount = 500000m, EscrowStatus = EscrowStatus.Refunded },
+                // Đã hủy trước khi thanh toán (Cancelled) -> không tính vào GMV
+                new EscrowTransaction { Amount = 300000m, CommissionRate = 20m, EscrowStatus = EscrowStatus.Cancelled }
+            };
+
+            var mockEscrowRepo = new Mock<IGenericRepository<EscrowTransaction>>();
+            mockEscrowRepo.Setup(r => r.GetAllAsync()).ReturnsAsync(escrows);
+            _mockUnitOfWork.Setup(u => u.Repository<EscrowTransaction>()).Returns(mockEscrowRepo.Object);
+
+            var mockBookingRepo = new Mock<IGenericRepository<Booking>>();
+            mockBookingRepo.Setup(r => r.GetAllAsync()).ReturnsAsync(new List<Booking>());
+            _mockUnitOfWork.Setup(u => u.Repository<Booking>()).Returns(mockBookingRepo.Object);
+
+            var mockTxRepo = new Mock<IGenericRepository<WalletTransaction>>();
+            mockTxRepo.Setup(r => r.FindAsync(It.IsAny<Expression<Func<WalletTransaction, bool>>>()))
+                .ReturnsAsync(new List<WalletTransaction>());
+            _mockUnitOfWork.Setup(u => u.Repository<WalletTransaction>()).Returns(mockTxRepo.Object);
+
+            var result = await _service.GetAdminPlatformWalletAsync(adminId, "admin");
+
+            result.EscrowHoldingBalance.Should().Be(600000m);
+            result.RealizedPlatformRevenue.Should().Be(560000m); // 200k + 160k + 200k (phí phạt hủy cận giờ)
+            result.TotalSettledToExperts.Should().Be(1440000m);  // 800k + 640k + 0
+            result.TotalRefundedToTaxpayers.Should().Be(1900000m); // 1.2M + 200k + 500k (bỏ qua 999999 trên dòng Settled)
+            result.TotalGrossVolume.Should().Be(4500000m); // 600k + 1M + 2M + 400k + 500k
+            result.Stats.DisputedCount.Should().Be(1);
+            result.Stats.PartiallyRefundedCount.Should().Be(2);
+
+            // Phương trình bảo toàn dòng tiền
+            (result.EscrowHoldingBalance + result.RealizedPlatformRevenue + result.TotalSettledToExperts + result.TotalRefundedToTaxpayers)
+                .Should().Be(result.TotalGrossVolume);
+        }
+
         #endregion
 
         #region CreateWalletTopUpPaymentUrlAsync

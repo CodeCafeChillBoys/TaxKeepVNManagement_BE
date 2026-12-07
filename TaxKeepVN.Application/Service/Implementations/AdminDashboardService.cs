@@ -180,10 +180,10 @@ namespace TaxKeepVN.Application.Service.Implementations
             var subRevenue = paidSubsInPeriod.Sum(s => s.AmountPaid);
 
             var settledOrPaidEscrowsInPeriod = allEscrows.Where(e =>
-                (e.EscrowStatus == EscrowStatus.Settled || e.EscrowStatus == EscrowStatus.HeldInEscrow || e.EscrowStatus == EscrowStatus.CoolingDown) &&
+                IsRevenueGeneratingEscrow(e) &&
                 (e.PaidAt ?? e.CreatedAt) >= from && (e.PaidAt ?? e.CreatedAt) <= to).ToList();
 
-            var commissionRevenue = settledOrPaidEscrowsInPeriod.Sum(e => e.CommissionAmount);
+            var commissionRevenue = settledOrPaidEscrowsInPeriod.Sum(GetEffectivePlatformCommission);
             var consultationGmv = settledOrPaidEscrowsInPeriod.Sum(e => e.Amount);
             var totalPlatformRevenue = subRevenue + commissionRevenue;
 
@@ -196,9 +196,9 @@ namespace TaxKeepVN.Application.Service.Implementations
                     .Sum(s => s.AmountPaid);
                 var prevCommission = allEscrows
                     .Where(e =>
-                        (e.EscrowStatus == EscrowStatus.Settled || e.EscrowStatus == EscrowStatus.HeldInEscrow || e.EscrowStatus == EscrowStatus.CoolingDown) &&
+                        IsRevenueGeneratingEscrow(e) &&
                         (e.PaidAt ?? e.CreatedAt) >= prevFrom!.Value && (e.PaidAt ?? e.CreatedAt) < prevTo!.Value)
-                    .Sum(e => e.CommissionAmount);
+                    .Sum(GetEffectivePlatformCommission);
                 prevTotalPlatformRevenue = prevSubRevenue.Value + prevCommission;
             }
 
@@ -209,7 +209,9 @@ namespace TaxKeepVN.Application.Service.Implementations
                 .Sum(e => e.Amount);
 
             var escrowRefundedInPeriod = allEscrows
-                .Where(e => e.RefundAmount > 0 && (e.RefundedAt ?? e.UpdatedAt) >= from && (e.RefundedAt ?? e.UpdatedAt) <= to)
+                .Where(e => (e.EscrowStatus == EscrowStatus.Refunded || e.EscrowStatus == EscrowStatus.PartiallyRefunded) &&
+                            e.RefundAmount > 0 &&
+                            (e.RefundedAt ?? e.UpdatedAt) >= from && (e.RefundedAt ?? e.UpdatedAt) <= to)
                 .Sum(e => e.RefundAmount);
 
             var subRefundTxs = (await _unitOfWork.Repository<WalletTransaction>()
@@ -519,12 +521,14 @@ namespace TaxKeepVN.Application.Service.Implementations
 
             var activeEscrowsInPeriod = allEscrows
                 .Where(e =>
-                    (e.EscrowStatus == EscrowStatus.Settled || e.EscrowStatus == EscrowStatus.HeldInEscrow || e.EscrowStatus == EscrowStatus.CoolingDown) &&
+                    IsRevenueGeneratingEscrow(e) &&
                     (e.PaidAt ?? e.CreatedAt) >= from && (e.PaidAt ?? e.CreatedAt) <= to)
                 .ToList();
 
             var refundedEscrowsInPeriod = allEscrows
-                .Where(e => e.RefundAmount > 0 && (e.RefundedAt ?? e.UpdatedAt) >= from && (e.RefundedAt ?? e.UpdatedAt) <= to)
+                .Where(e => (e.EscrowStatus == EscrowStatus.Refunded || e.EscrowStatus == EscrowStatus.PartiallyRefunded) &&
+                            e.RefundAmount > 0 &&
+                            (e.RefundedAt ?? e.UpdatedAt) >= from && (e.RefundedAt ?? e.UpdatedAt) <= to)
                 .ToList();
 
             var subRefundTxsInPeriod = (await _unitOfWork.Repository<WalletTransaction>()
@@ -562,7 +566,7 @@ namespace TaxKeepVN.Application.Service.Implementations
             {
                 var label = FormatBucketLabel(esc.PaidAt ?? esc.CreatedAt, resolvedGranularity);
                 var pt = GetOrCreateBucket(label);
-                pt.PlatformCommissionRevenue += esc.CommissionAmount;
+                pt.PlatformCommissionRevenue += GetEffectivePlatformCommission(esc);
                 pt.ConsultationGmv += esc.Amount;
                 pt.BookingCount += 1;
             }
@@ -844,9 +848,7 @@ namespace TaxKeepVN.Application.Service.Implementations
 
                 escrowsByBooking.TryGetValue(booking.Id, out var bookingEscrows);
                 var earnedEscrows = bookingEscrows?
-                    .Where(e => e.EscrowStatus == EscrowStatus.Settled ||
-                                e.EscrowStatus == EscrowStatus.CoolingDown ||
-                                e.EscrowStatus == EscrowStatus.HeldInEscrow)
+                    .Where(IsRevenueGeneratingEscrow)
                     .ToList();
                 var hasEarnedEscrow = earnedEscrows != null && earnedEscrows.Count > 0;
 
@@ -855,8 +857,8 @@ namespace TaxKeepVN.Application.Service.Implementations
                 expertStats.TryGetValue(expertProfileId, out var cur);
                 expertStats[expertProfileId] = (
                     cur.completed + (isCompleted ? 1 : 0),
-                    cur.netRev + (hasEarnedEscrow ? earnedEscrows!.Sum(e => e.ExpertReceivable) : 0m),
-                    cur.commission + (hasEarnedEscrow ? earnedEscrows!.Sum(e => e.CommissionAmount) : 0m)
+                    cur.netRev + (hasEarnedEscrow ? earnedEscrows!.Sum(GetEffectiveExpertReceivable) : 0m),
+                    cur.commission + (hasEarnedEscrow ? earnedEscrows!.Sum(GetEffectivePlatformCommission) : 0m)
                 );
             }
 
@@ -1060,6 +1062,37 @@ namespace TaxKeepVN.Application.Service.Implementations
         {
             return sub.AmountPaid > 0m &&
                    string.Equals(sub.PaymentStatus, "refunded", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsRevenueGeneratingEscrow(EscrowTransaction e)
+        {
+            return e.EscrowStatus == EscrowStatus.Settled ||
+                   e.EscrowStatus == EscrowStatus.HeldInEscrow ||
+                   e.EscrowStatus == EscrowStatus.CoolingDown ||
+                   e.EscrowStatus == EscrowStatus.PartiallyRefunded;
+        }
+
+        private static decimal GetEffectivePlatformCommission(EscrowTransaction e)
+        {
+            if (e.EscrowStatus == EscrowStatus.PartiallyRefunded)
+            {
+                var remaining = Math.Max(0m, e.Amount - e.RefundAmount);
+                return e.SettledAt.HasValue
+                    ? Math.Round(remaining * (e.CommissionRate / 100m), 2)
+                    : remaining;
+            }
+            return e.CommissionAmount;
+        }
+
+        private static decimal GetEffectiveExpertReceivable(EscrowTransaction e)
+        {
+            if (e.EscrowStatus == EscrowStatus.PartiallyRefunded)
+            {
+                if (!e.SettledAt.HasValue) return 0m;
+                var remaining = Math.Max(0m, e.Amount - e.RefundAmount);
+                return remaining - Math.Round(remaining * (e.CommissionRate / 100m), 2);
+            }
+            return e.ExpertReceivable;
         }
 
         private static decimal CalcGrowthPercent(decimal current, decimal previous)
