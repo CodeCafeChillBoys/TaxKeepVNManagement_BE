@@ -313,6 +313,167 @@ namespace TaxKeepVN.UnitTests.Application.Services
                 _service.DeleteUrlRuleAsync(Guid.NewGuid()));
         }
 
+        [Fact]
+        public async Task UTCID13_GetUrlRulesAsync_FiltersOutExplicitSoftDeletedFields()
+        {
+            var activeId = Guid.NewGuid();
+            var pausedId = Guid.NewGuid();
+            var deletedFlagId = Guid.NewGuid();
+            var deletedAtId = Guid.NewGuid();
+            var deletedStatusId = Guid.NewGuid();
+
+            var rawJson = $@"[
+                {{ ""id"": ""{activeId}"", ""name"": ""Active"", ""domain"": ""gdt.gov.vn"", ""isActive"": true, ""is_deleted"": false }},
+                {{ ""id"": ""{pausedId}"", ""name"": ""Paused"", ""domain"": ""chinhphu.vn"", ""isActive"": false, ""is_deleted"": false }},
+                {{ ""id"": ""{deletedFlagId}"", ""name"": ""DeletedFlag"", ""domain"": ""del1.vn"", ""isActive"": false, ""is_deleted"": true }},
+                {{ ""id"": ""{deletedAtId}"", ""name"": ""DeletedAt"", ""domain"": ""del2.vn"", ""isActive"": false, ""deleted_at"": ""2026-12-09T00:00:00Z"" }},
+                {{ ""id"": ""{deletedStatusId}"", ""name"": ""DeletedStatus"", ""domain"": ""del3.vn"", ""isActive"": false, ""status"": ""DELETED"" }}
+            ]";
+
+            _mockHandler.Protected()
+                .Setup<Task<HttpResponseMessage>>(
+                    "SendAsync",
+                    ItExpr.Is<HttpRequestMessage>(r => r.Method == HttpMethod.Get && r.RequestUri!.PathAndQuery == "/api/url-rules?active_only=false"),
+                    ItExpr.IsAny<CancellationToken>())
+                .ReturnsAsync(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(rawJson, System.Text.Encoding.UTF8, "application/json")
+                });
+
+            var result = await _service.GetUrlRulesAsync(false);
+
+            result.Should().HaveCount(2);
+            result.Should().Contain(r => r.Id == activeId);
+            result.Should().Contain(r => r.Id == pausedId);
+        }
+
+        [Fact]
+        public async Task UTCID14_GetUrlRulesAsync_ProbesInactiveWithoutDeleteMetadata_Excludes404Keeps200()
+        {
+            var activeId = Guid.NewGuid();
+            var pausedId = Guid.NewGuid();
+            var softDeletedId = Guid.NewGuid();
+
+            var rules = new List<UrlRuleResponse>
+            {
+                new() { Id = activeId, Name = "Active", Domain = "gdt.gov.vn", IsActive = true },
+                new() { Id = pausedId, Name = "Paused", Domain = "chinhphu.vn", IsActive = false },
+                new() { Id = softDeletedId, Name = "Deleted", Domain = "deleted.vn", IsActive = false }
+            };
+
+            _mockHandler.Protected()
+                .Setup<Task<HttpResponseMessage>>(
+                    "SendAsync",
+                    ItExpr.Is<HttpRequestMessage>(r => r.Method == HttpMethod.Get && r.RequestUri!.PathAndQuery == "/api/url-rules?active_only=false"),
+                    ItExpr.IsAny<CancellationToken>())
+                .ReturnsAsync(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(JsonSerializer.Serialize(rules), System.Text.Encoding.UTF8, "application/json")
+                });
+
+            _mockHandler.Protected()
+                .Setup<Task<HttpResponseMessage>>(
+                    "SendAsync",
+                    ItExpr.Is<HttpRequestMessage>(r => r.Method == HttpMethod.Get && r.RequestUri!.AbsolutePath == $"/api/url-rules/{pausedId}"),
+                    ItExpr.IsAny<CancellationToken>())
+                .ReturnsAsync(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(JsonSerializer.Serialize(rules[1]), System.Text.Encoding.UTF8, "application/json")
+                });
+
+            _mockHandler.Protected()
+                .Setup<Task<HttpResponseMessage>>(
+                    "SendAsync",
+                    ItExpr.Is<HttpRequestMessage>(r => r.Method == HttpMethod.Get && r.RequestUri!.AbsolutePath == $"/api/url-rules/{softDeletedId}"),
+                    ItExpr.IsAny<CancellationToken>())
+                .ReturnsAsync(new HttpResponseMessage(HttpStatusCode.NotFound));
+
+            var result = await _service.GetUrlRulesAsync(false);
+
+            result.Should().HaveCount(2);
+            result.Should().Contain(r => r.Id == activeId);
+            result.Should().Contain(r => r.Id == pausedId);
+            result.Should().NotContain(r => r.Id == softDeletedId);
+        }
+
+        [Fact]
+        public async Task UTCID15_GetUrlRulesAsync_ActiveOnly_FiltersOutInactiveItems()
+        {
+            var rules = new List<UrlRuleResponse>
+            {
+                new() { Id = Guid.NewGuid(), Name = "Active", Domain = "gdt.gov.vn", IsActive = true },
+                new() { Id = Guid.NewGuid(), Name = "Inactive", Domain = "inactive.vn", IsActive = false }
+            };
+
+            _mockHandler.Protected()
+                .Setup<Task<HttpResponseMessage>>(
+                    "SendAsync",
+                    ItExpr.Is<HttpRequestMessage>(r => r.Method == HttpMethod.Get && r.RequestUri!.PathAndQuery == "/api/url-rules?active_only=true"),
+                    ItExpr.IsAny<CancellationToken>())
+                .ReturnsAsync(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(JsonSerializer.Serialize(rules), System.Text.Encoding.UTF8, "application/json")
+                });
+
+            var result = await _service.GetUrlRulesAsync(true);
+
+            result.Should().HaveCount(1);
+            result[0].Domain.Should().Be("gdt.gov.vn");
+        }
+
+        [Fact]
+        public async Task UTCID16_GetUrlRulesAsync_WhenProbeFails_KeepsInactiveRuleSafely()
+        {
+            var pausedId = Guid.NewGuid();
+            var rules = new List<UrlRuleResponse>
+            {
+                new() { Id = pausedId, Name = "Paused", Domain = "chinhphu.vn", IsActive = false }
+            };
+
+            _mockHandler.Protected()
+                .Setup<Task<HttpResponseMessage>>(
+                    "SendAsync",
+                    ItExpr.Is<HttpRequestMessage>(r => r.Method == HttpMethod.Get && r.RequestUri!.PathAndQuery == "/api/url-rules?active_only=false"),
+                    ItExpr.IsAny<CancellationToken>())
+                .ReturnsAsync(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(JsonSerializer.Serialize(rules), System.Text.Encoding.UTF8, "application/json")
+                });
+
+            _mockHandler.Protected()
+                .Setup<Task<HttpResponseMessage>>(
+                    "SendAsync",
+                    ItExpr.Is<HttpRequestMessage>(r => r.Method == HttpMethod.Get && r.RequestUri!.AbsolutePath == $"/api/url-rules/{pausedId}"),
+                    ItExpr.IsAny<CancellationToken>())
+                .ThrowsAsync(new HttpRequestException("Timeout"));
+
+            var result = await _service.GetUrlRulesAsync(false);
+
+            result.Should().HaveCount(1);
+            result[0].Id.Should().Be(pausedId);
+        }
+
+        [Fact]
+        public async Task UTCID17_DeleteUrlRuleAsync_InvalidatesExplicitAndPrefixRedisKeys()
+        {
+            var mockRedis = new Mock<TaxKeepVN.Application.Service.Interfaces.IRedisCacheService>();
+            var serviceWithCache = new UrlRuleService(_mockHttpClientFactory.Object, _mockLogger.Object, mockRedis.Object);
+
+            _mockHandler.Protected()
+                .Setup<Task<HttpResponseMessage>>(
+                    "SendAsync",
+                    ItExpr.Is<HttpRequestMessage>(r => r.Method == HttpMethod.Delete),
+                    ItExpr.IsAny<CancellationToken>())
+                .ReturnsAsync(new HttpResponseMessage(HttpStatusCode.OK));
+
+            var deleted = await serviceWithCache.DeleteUrlRuleAsync(Guid.NewGuid());
+
+            deleted.Should().BeTrue();
+            mockRedis.Verify(r => r.RemoveAsync("taxkeep:url_rules:all"), Times.Once);
+            mockRedis.Verify(r => r.RemoveAsync("taxkeep:url_rules:active"), Times.Once);
+            mockRedis.Verify(r => r.RemoveByPrefixAsync("taxkeep:url_rules:"), Times.Once);
+        }
+
         #endregion
     }
 }
