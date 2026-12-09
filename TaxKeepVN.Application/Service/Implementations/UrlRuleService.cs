@@ -14,7 +14,7 @@ namespace TaxKeepVN.Application.Service.Implementations
 {
     public class UrlRuleService : IUrlRuleService
     {
-        private const string CachePrefix = "taxkeep:url_rules:";
+        private const string CachePrefix = "taxkeep:url_rules:v2:";
         private const string CacheKeyAll = CachePrefix + "all";
         private const string CacheKeyActive = CachePrefix + "active";
         private static readonly JsonSerializerOptions JsonOptions = new()
@@ -183,7 +183,7 @@ namespace TaxKeepVN.Application.Service.Implementations
                 return new List<UrlRuleResponse>();
             }
 
-            var candidates = new List<(UrlRuleResponse Rule, bool HasDeleteMetadata)>();
+            var candidates = new List<UrlRuleResponse>();
 
             foreach (var element in document.RootElement.EnumerateArray())
             {
@@ -203,48 +203,27 @@ namespace TaxKeepVN.Application.Service.Implementations
                     continue;
                 }
 
-                candidates.Add((rule, HasSoftDeleteMetadata(element)));
+                candidates.Add(rule);
             }
 
-            var probeTasks = candidates.Select(async candidate =>
+            var probeTasks = candidates.Select(async rule =>
             {
-                // Nếu AI Service không trả cờ soft-delete trong danh sách tổng,
-                // kiểm tra riêng các mục đang inactive (GET /{id} trả 404 = đã xóa mềm).
-                if (!candidate.Rule.IsActive && !candidate.HasDeleteMetadata && candidate.Rule.Id != Guid.Empty)
+                // Luôn kiểm tra GET /{id} cho các mục inactive: nếu AI Service trả 404 thì chắc chắn đã xóa mềm
+                // (kể cả khi danh sách tổng có trả kèm trường is_deleted=false hoặc deleted_at=null).
+                if (!rule.IsActive && rule.Id != Guid.Empty)
                 {
-                    var isDeleted = await IsSoftDeletedByProbeAsync(candidate.Rule.Id);
+                    var isDeleted = await IsSoftDeletedByProbeAsync(rule.Id);
                     if (isDeleted)
                     {
                         return null;
                     }
                 }
 
-                return candidate.Rule;
+                return rule;
             });
 
             var resolved = await Task.WhenAll(probeTasks);
             return resolved.Where(r => r != null).Cast<UrlRuleResponse>().ToList();
-        }
-
-        private static bool HasSoftDeleteMetadata(JsonElement element)
-        {
-            if (element.ValueKind != JsonValueKind.Object)
-            {
-                return false;
-            }
-
-            foreach (var prop in element.EnumerateObject())
-            {
-                if (prop.Name.Equals("is_deleted", StringComparison.OrdinalIgnoreCase) ||
-                    prop.Name.Equals("isDeleted", StringComparison.OrdinalIgnoreCase) ||
-                    prop.Name.Equals("deleted_at", StringComparison.OrdinalIgnoreCase) ||
-                    prop.Name.Equals("deletedAt", StringComparison.OrdinalIgnoreCase))
-                {
-                    return true;
-                }
-            }
-
-            return false;
         }
 
         private static bool IsExplicitlySoftDeleted(JsonElement element)
