@@ -42,8 +42,7 @@ app.MapGet("/health", () => Results.Ok(new
 // Configure the HTTP request pipeline.
 app.UseSwaggerUI(c =>
 {
-        c.SwaggerEndpoint("/taxkeep/swagger/v1/swagger.json", "TaxKeepVN Management API");
-    c.SwaggerEndpoint("/ai/openapi.json", "Tax AI Service API (FastAPI)");
+    c.SwaggerEndpoint("/taxkeep/swagger/v1/swagger.json", "TaxKeepVN Management API");
     c.RoutePrefix = "swagger"; // Set Swagger UI at /swagger
 });
 

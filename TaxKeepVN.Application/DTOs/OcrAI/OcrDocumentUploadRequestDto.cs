@@ -10,5 +10,11 @@ namespace TaxKeepVN.Application.DTOs.OcrAI
         public IFormFile File { get; set; } = null!;
 
         public IFormFile? BackFile { get; set; }
+
+        public string? TargetGroup { get; set; }
+
+        public string? RulesJson { get; set; }
+
+        public double? AppliedThreshold { get; set; }
     }
 }

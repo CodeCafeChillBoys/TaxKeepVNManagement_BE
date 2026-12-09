@@ -1,6 +1,9 @@
 using System;
+using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text.Json;
@@ -73,6 +76,41 @@ namespace TaxKeepVNManagementSystem.Controllers
             return Accepted(new { message = "Tai lieu dang duoc AI phan tich.", taskId, adminId });
         }
 
+        [HttpPost("documents/upload")]
+        [Consumes("multipart/form-data")]
+        [ProducesResponseType(StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+        public async Task<IActionResult> UploadTaxDocumentSync(
+            [FromForm] TaxDocumentUploadRequest request,
+            CancellationToken cancellationToken)
+        {
+            if (request.File == null || request.File.Length == 0)
+                return BadRequest(new { message = "Vui long chon file PDF luat thue." });
+
+            var adminIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value
+                ?? User.FindFirst("userId")?.Value
+                ?? User.FindFirst("sub")?.Value
+                ?? User.FindFirst("adminId")?.Value;
+
+            using var content = new MultipartFormDataContent();
+            await using var fileStream = request.File.OpenReadStream();
+            using var fileContent = new StreamContent(fileStream);
+            fileContent.Headers.ContentType = new MediaTypeHeaderValue(
+                string.IsNullOrWhiteSpace(request.File.ContentType) ? "application/pdf" : request.File.ContentType);
+            content.Add(fileContent, "file", request.File.FileName);
+            content.Add(new StringContent(request.TaxYear.ToString(CultureInfo.InvariantCulture)), "taxYear");
+
+            if (!string.IsNullOrWhiteSpace(request.Name))
+                content.Add(new StringContent(request.Name), "name");
+            if (!string.IsNullOrWhiteSpace(request.SourceUrl))
+                content.Add(new StringContent(request.SourceUrl), "sourceUrl");
+            if (!string.IsNullOrWhiteSpace(adminIdClaim) && Guid.TryParse(adminIdClaim, out var parsedAdminId))
+                content.Add(new StringContent(parsedAdminId.ToString()), "adminId");
+
+            return await ForwardTaxRuleRequestAsync(HttpMethod.Post, "/api/tax-rules/documents/upload", cancellationToken, content);
+        }
+
         [HttpGet]
         public Task<IActionResult> GetTaxRules(CancellationToken cancellationToken) =>
             ForwardTaxRuleRequestAsync(HttpMethod.Get, "/api/tax-rules", cancellationToken);
@@ -92,6 +130,50 @@ namespace TaxKeepVNManagementSystem.Controllers
             [FromBody] JsonElement payload,
             CancellationToken cancellationToken) =>
             ForwardTaxRuleRequestAsync(HttpMethod.Put, $"/api/tax-rules/{id}", cancellationToken, JsonContent.Create(payload));
+
+        [HttpPost("{ruleId:guid}/dependent-rules")]
+        [Consumes("application/json")]
+        public Task<IActionResult> CreateDependentRule(
+            [FromRoute] Guid ruleId,
+            [FromBody] JsonElement payload,
+            CancellationToken cancellationToken) =>
+            ForwardTaxRuleRequestAsync(HttpMethod.Post, $"/api/tax-rules/{ruleId}/dependent-rules", cancellationToken, JsonContent.Create(payload));
+
+        [HttpPut("dependent-rules/{dependentRuleId:guid}")]
+        [Consumes("application/json")]
+        public Task<IActionResult> UpdateDependentRule(
+            [FromRoute] Guid dependentRuleId,
+            [FromBody] JsonElement payload,
+            CancellationToken cancellationToken) =>
+            ForwardTaxRuleRequestAsync(HttpMethod.Put, $"/api/tax-rules/dependent-rules/{dependentRuleId}", cancellationToken, JsonContent.Create(payload));
+
+        [HttpDelete("dependent-rules/{dependentRuleId:guid}")]
+        public Task<IActionResult> DeleteDependentRule(
+            [FromRoute] Guid dependentRuleId,
+            CancellationToken cancellationToken) =>
+            ForwardTaxRuleRequestAsync(HttpMethod.Delete, $"/api/tax-rules/dependent-rules/{dependentRuleId}", cancellationToken);
+
+        [HttpPost("dependent-rules/{dependentRuleId:guid}/documents")]
+        [Consumes("application/json")]
+        public Task<IActionResult> AddRequiredDocument(
+            [FromRoute] Guid dependentRuleId,
+            [FromBody] JsonElement payload,
+            CancellationToken cancellationToken) =>
+            ForwardTaxRuleRequestAsync(HttpMethod.Post, $"/api/tax-rules/dependent-rules/{dependentRuleId}/documents", cancellationToken, JsonContent.Create(payload));
+
+        [HttpPut("dependent-rules/documents/{documentId:guid}")]
+        [Consumes("application/json")]
+        public Task<IActionResult> UpdateRequiredDocument(
+            [FromRoute] Guid documentId,
+            [FromBody] JsonElement payload,
+            CancellationToken cancellationToken) =>
+            ForwardTaxRuleRequestAsync(HttpMethod.Put, $"/api/tax-rules/dependent-rules/documents/{documentId}", cancellationToken, JsonContent.Create(payload));
+
+        [HttpDelete("dependent-rules/documents/{documentId:guid}")]
+        public Task<IActionResult> DeleteRequiredDocument(
+            [FromRoute] Guid documentId,
+            CancellationToken cancellationToken) =>
+            ForwardTaxRuleRequestAsync(HttpMethod.Delete, $"/api/tax-rules/dependent-rules/documents/{documentId}", cancellationToken);
 
         private async Task<IActionResult> ForwardTaxRuleRequestAsync(
             HttpMethod method,

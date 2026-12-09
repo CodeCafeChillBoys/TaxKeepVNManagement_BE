@@ -226,6 +226,15 @@ builder.Services.AddHttpClient("TaxAIService", client =>
 {
     var baseUrl = builder.Configuration["Services:TaxAIService:BaseUrl"] ?? "http://localhost:8000";
     client.BaseAddress = new Uri(baseUrl);
+    client.Timeout = TimeSpan.FromMinutes(5);
+
+    var internalToken = builder.Configuration["Services:TaxAIService:InternalToken"]
+        ?? builder.Configuration["INTERNAL_API_SECRET"];
+    if (!string.IsNullOrWhiteSpace(internalToken))
+    {
+        client.DefaultRequestHeaders.Remove("X-Internal-Token");
+        client.DefaultRequestHeaders.Add("X-Internal-Token", internalToken.Trim());
+    }
 });
 
 // ── SignalR Real-Time ────────────────────────────────────────────────────────
