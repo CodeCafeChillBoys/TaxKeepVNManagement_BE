@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Globalization;
 using System.IO;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -192,6 +193,13 @@ namespace TaxKeepVNManagementSystem.Controllers
                     content.Add(backContent, "back_file", request.BackFile.FileName);
                 }
 
+                if (!string.IsNullOrWhiteSpace(request.TargetGroup))
+                    content.Add(new StringContent(request.TargetGroup), "target_group");
+                if (!string.IsNullOrWhiteSpace(request.RulesJson))
+                    content.Add(new StringContent(request.RulesJson), "rules_json");
+                if (request.AppliedThreshold.HasValue)
+                    content.Add(new StringContent(request.AppliedThreshold.Value.ToString(CultureInfo.InvariantCulture)), "applied_threshold");
+
                 var response = await client.PostAsync("/api/ocr/extract", content);
                 var responseJson = await response.Content.ReadAsStringAsync();
 
@@ -257,6 +265,8 @@ namespace TaxKeepVNManagementSystem.Controllers
                     content.Add(new StringContent(request.TargetMonth.Value.ToString()), "target_month");
                 if (request.TargetYear.HasValue)
                     content.Add(new StringContent(request.TargetYear.Value.ToString()), "target_year");
+                if (request.AppliedThreshold.HasValue)
+                    content.Add(new StringContent(request.AppliedThreshold.Value.ToString(CultureInfo.InvariantCulture)), "applied_threshold");
 
                 // 3. Call AI Service first (fail fast if AI is down or fails)
                 var response = await client.PostAsync("/api/incomes/ocr/extract", content);
@@ -272,6 +282,67 @@ namespace TaxKeepVNManagementSystem.Controllers
                 var ocrResult = JsonSerializer.Deserialize<IncomeOcrResponseDto>(responseJson, options);
 
                 return Ok(ApiResponse<IncomeOcrResponseDto>.Ok(ocrResult, "Trích xuất OCR phiếu lương thành công. Vui lòng gửi kèm file khi lưu vào hệ thống."));
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(StatusCodes.Status500InternalServerError,
+                    ApiResponse<object>.Fail("INTERNAL_SERVER_ERROR", $"Lỗi khi kết nối AI Service: {ex.Message}"));
+            }
+        }
+
+        /// <summary>
+        /// Bóc tách OCR trực tiếp đồng bộ cho Chứng chỉ hành nghề chuyên gia
+        /// </summary>
+        [HttpPost("certificates/direct-extractions", Name = "ExtractCertificateDirectSync")]
+        [Consumes("multipart/form-data")]
+        [ProducesResponseType(StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(StatusCodes.Status500InternalServerError)]
+        public async Task<IActionResult> ExtractCertificateSync([FromForm] CertificateOcrUploadRequestDto request)
+        {
+            if (request.File == null || request.File.Length == 0)
+            {
+                return BadRequest(ApiResponse<object>.Fail("INVALID_FILE", "Vui lòng chọn file ảnh/PDF chứng chỉ hợp lệ."));
+            }
+
+            var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value
+                ?? User.FindFirst("userId")?.Value;
+            Guid? userId = Guid.TryParse(userIdClaim, out var parsedId) ? parsedId : null;
+
+            if (_quotaService != null && userId.HasValue && userId.Value != Guid.Empty)
+            {
+                await _quotaService.CheckAndConsumeOcrScanAsync(userId.Value);
+            }
+
+            try
+            {
+                var client = _httpClientFactory.CreateClient("TaxAIService");
+                using var content = new MultipartFormDataContent();
+
+                await using var fileStream = request.File.OpenReadStream();
+                using var fileContent = new StreamContent(fileStream);
+                fileContent.Headers.ContentType = new MediaTypeHeaderValue(
+                    string.IsNullOrWhiteSpace(request.File.ContentType) ? "application/octet-stream" : request.File.ContentType);
+                content.Add(fileContent, "file", request.File.FileName);
+
+                if (!string.IsNullOrWhiteSpace(request.AllowedTypesJson))
+                    content.Add(new StringContent(request.AllowedTypesJson), "allowed_types_json");
+                if (request.AppliedThreshold.HasValue)
+                    content.Add(new StringContent(request.AppliedThreshold.Value.ToString(CultureInfo.InvariantCulture)), "applied_threshold");
+
+                var response = await client.PostAsync("/api/certificates/ocr/extract", content);
+                var responseJson = await response.Content.ReadAsStringAsync();
+
+                if (!response.IsSuccessStatusCode)
+                {
+                    return StatusCode((int)response.StatusCode,
+                        ApiResponse<object>.Fail("AI_SERVICE_ERROR", $"AI Service trả về lỗi: {responseJson}"));
+                }
+
+                var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+                var ocrResult = JsonSerializer.Deserialize<CertificateOcrResponseMessage>(responseJson, options);
+
+                return Ok(ApiResponse<CertificateOcrResponseMessage>.Ok(ocrResult, "Trích xuất OCR chứng chỉ hành nghề thành công."));
             }
             catch (Exception ex)
             {
