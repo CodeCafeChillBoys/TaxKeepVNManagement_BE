@@ -1,9 +1,7 @@
 using System;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text.Json;
@@ -74,41 +72,6 @@ namespace TaxKeepVNManagementSystem.Controllers
             };
             _producerService.PublishExtractionTask(message);
             return Accepted(new { message = "Tai lieu dang duoc AI phan tich.", taskId, adminId });
-        }
-
-        [HttpPost("documents/upload")]
-        [Consumes("multipart/form-data")]
-        [ProducesResponseType(StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status400BadRequest)]
-        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-        public async Task<IActionResult> UploadTaxDocumentSync(
-            [FromForm] TaxDocumentUploadRequest request,
-            CancellationToken cancellationToken)
-        {
-            if (request.File == null || request.File.Length == 0)
-                return BadRequest(new { message = "Vui long chon file PDF luat thue." });
-
-            var adminIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value
-                ?? User.FindFirst("userId")?.Value
-                ?? User.FindFirst("sub")?.Value
-                ?? User.FindFirst("adminId")?.Value;
-
-            using var content = new MultipartFormDataContent();
-            await using var fileStream = request.File.OpenReadStream();
-            using var fileContent = new StreamContent(fileStream);
-            fileContent.Headers.ContentType = new MediaTypeHeaderValue(
-                string.IsNullOrWhiteSpace(request.File.ContentType) ? "application/pdf" : request.File.ContentType);
-            content.Add(fileContent, "file", request.File.FileName);
-            content.Add(new StringContent(request.TaxYear.ToString(CultureInfo.InvariantCulture)), "taxYear");
-
-            if (!string.IsNullOrWhiteSpace(request.Name))
-                content.Add(new StringContent(request.Name), "name");
-            if (!string.IsNullOrWhiteSpace(request.SourceUrl))
-                content.Add(new StringContent(request.SourceUrl), "sourceUrl");
-            if (!string.IsNullOrWhiteSpace(adminIdClaim) && Guid.TryParse(adminIdClaim, out var parsedAdminId))
-                content.Add(new StringContent(parsedAdminId.ToString()), "adminId");
-
-            return await ForwardTaxRuleRequestAsync(HttpMethod.Post, "/api/tax-rules/documents/upload", cancellationToken, content);
         }
 
         [HttpGet]
