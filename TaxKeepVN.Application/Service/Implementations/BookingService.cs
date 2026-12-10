@@ -1,4 +1,4 @@
-﻿using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging;
 using TaxKeepVN.Application.DTOs.Bookings;
 using TaxKeepVN.Application.DTOs.Common;
 using TaxKeepVN.Application.DTOs.Experts;
@@ -706,13 +706,14 @@ namespace TaxKeepVN.Application.Service.Implementations
                 }
                 else
                 {
-                    // Hủy sát giờ (< CANCEL_PARTIAL_REFUND_HOURS) đối với lịch đã CONFIRMED -> Không hoàn tiền
+                    // Hủy sát giờ (< CANCEL_PARTIAL_REFUND_HOURS) đối với lịch đã CONFIRMED -> Không hoàn tiền cho khách, tất toán cho chuyên gia & sàn
                     booking.RefundStatus = "NONE";
                     if (escrow != null)
                     {
                         escrow.RefundAmount = 0m;
                         escrow.RefundReason = $"Khách hàng hủy lịch quá sát giờ hẹn (< {partialRefundHours} giờ, không hoàn tiền): {cleanReason}";
                         escrow.UpdatedAt = nowUtc;
+                        await SettleLateUserCancelToExpertAsync(booking, slot, escrow, partialRefundHours, nowUtc);
                         _unitOfWork.Repository<EscrowTransaction>().Update(escrow);
                     }
                 }
@@ -914,6 +915,131 @@ namespace TaxKeepVN.Application.Service.Implementations
                 Description = $"Hoàn tiền ca tư vấn #{bookingCode} ({reason})",
                 CreatedAt = nowUtc
             });
+        }
+
+        /// <summary>
+        /// Khi khách hàng hủy lịch sát giờ (&lt; CancelPartialRefundHours) sau khi chuyên gia đã xác nhận,
+        /// giải ngân thù lao về ví chuyên gia và ghi nhận hoa hồng sàn tương tự một ca tư vấn thành công.
+        /// </summary>
+        private async Task SettleLateUserCancelToExpertAsync(
+            Booking booking,
+            ExpertSlot? slot,
+            EscrowTransaction escrow,
+            int partialRefundHours,
+            DateTimeOffset nowUtc)
+        {
+            if (escrow.EscrowStatus == EscrowStatus.Settled || slot == null) return;
+
+            var profileRepo = _unitOfWork.Repository<ExpertProfile>();
+            var profile = profileRepo != null ? await profileRepo.GetByIdAsync(slot.ExpertProfileId) : null;
+            if (profile == null) return;
+
+            var expertReceivable = escrow.ExpertReceivable > 0m
+                ? escrow.ExpertReceivable
+                : Math.Max(0m, escrow.Amount - escrow.CommissionAmount);
+
+            var walletRepo = _unitOfWork.Repository<UserWallet>();
+            var txRepo = _unitOfWork.Repository<WalletTransaction>();
+
+            if (walletRepo != null && expertReceivable > 0m)
+            {
+                var expertWallets = await walletRepo.FindAsync(w => w.UserId == profile.UserId && w.WalletType == "EXPERT");
+                var expertWallet = expertWallets?.FirstOrDefault();
+                if (expertWallet == null)
+                {
+                    expertWallet = new UserWallet
+                    {
+                        Id = Guid.NewGuid(),
+                        UserId = profile.UserId,
+                        WalletType = "EXPERT",
+                        AvailableBalance = 0m,
+                        CreatedAt = nowUtc,
+                        UpdatedAt = nowUtc
+                    };
+                    await walletRepo.AddAsync(expertWallet);
+                }
+
+                var before = expertWallet.AvailableBalance;
+                expertWallet.AvailableBalance += expertReceivable;
+                expertWallet.TotalEarned += expertReceivable;
+                expertWallet.UpdatedAt = nowUtc;
+                walletRepo.Update(expertWallet);
+
+                if (txRepo != null)
+                {
+                    await txRepo.AddAsync(new WalletTransaction
+                    {
+                        Id = Guid.NewGuid(),
+                        WalletId = expertWallet.Id,
+                        UserId = profile.UserId,
+                        Amount = expertReceivable,
+                        BalanceBefore = before,
+                        BalanceAfter = expertWallet.AvailableBalance,
+                        TransactionType = "DISBURSEMENT",
+                        ReferenceId = booking.Id,
+                        Description = $"Thù lao ca tư vấn #{booking.BookingCode} (Khách hàng hủy sát giờ < {partialRefundHours} giờ)",
+                        CreatedAt = nowUtc
+                    });
+                }
+            }
+
+            if (walletRepo != null && escrow.CommissionAmount > 0m)
+            {
+                var platCandidates = await walletRepo.FindAsync(w => w.WalletType == "PLATFORM");
+                var platformWallet = platCandidates?.FirstOrDefault(w =>
+                    string.Equals(w.WalletType, "PLATFORM", StringComparison.OrdinalIgnoreCase));
+
+                if (platformWallet == null && _unitOfWork.Repository<User>() != null)
+                {
+                    platformWallet = await BookingHelper.GetOrCreatePlatformWalletAsync(_unitOfWork);
+                }
+
+                if (platformWallet != null)
+                {
+                    var platBefore = platformWallet.AvailableBalance;
+                    platformWallet.AvailableBalance += escrow.CommissionAmount;
+                    platformWallet.TotalEarned += escrow.CommissionAmount;
+                    platformWallet.UpdatedAt = nowUtc;
+                    walletRepo.Update(platformWallet);
+
+                    if (txRepo != null)
+                    {
+                        await txRepo.AddAsync(new WalletTransaction
+                        {
+                            Id = Guid.NewGuid(),
+                            WalletId = platformWallet.Id,
+                            UserId = platformWallet.UserId,
+                            Amount = escrow.CommissionAmount,
+                            BalanceBefore = platBefore,
+                            BalanceAfter = platformWallet.AvailableBalance,
+                            TransactionType = "COMMISSION_EARNED",
+                            ReferenceId = booking.Id,
+                            Description = $"Thu hoa hồng sàn từ ca tư vấn #{booking.BookingCode} (Khách hàng hủy sát giờ, {escrow.CommissionRate}% của {escrow.Amount:N0} VNĐ)",
+                            CreatedAt = nowUtc
+                        });
+                    }
+                }
+            }
+
+            escrow.EscrowStatus = EscrowStatus.Settled;
+            escrow.SettledAt = nowUtc;
+            escrow.UpdatedAt = nowUtc;
+
+            var notifRepo = _unitOfWork.Repository<SystemNotification>();
+            if (notifRepo != null)
+            {
+                await notifRepo.AddAsync(new SystemNotification
+                {
+                    NotificationId = Guid.NewGuid(),
+                    UserId = profile.UserId,
+                    Title = "Thù lao tư vấn đã được giải ngân vào ví!",
+                    Message = $"Khách hàng đã hủy sát giờ phiên tư vấn #{booking.BookingCode} (< {partialRefundHours} giờ). Số tiền {expertReceivable:N0} VNĐ đã được cộng vào Ví thu nhập của bạn.",
+                    NotificationType = "DISBURSEMENT_SUCCESS",
+                    IsRead = false,
+                    TargetActionUrl = "/expert/wallet",
+                    CreatedAt = nowUtc.UtcDateTime
+                });
+            }
         }
         
 
