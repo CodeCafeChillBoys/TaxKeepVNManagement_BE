@@ -1097,6 +1097,127 @@ namespace TaxKeepVN.UnitTests.Application.Services
             escrow.RefundAmount.Should().Be(1000000m);
         }
 
+        [Fact]
+        public async Task UTCID40B_CancelBookingAsync_LateCancelUnderPartialHours_SettlesExpertAndPlatform()
+        {
+            var bookingId = Guid.NewGuid();
+            var slotId = Guid.NewGuid();
+            var profileId = Guid.NewGuid();
+            var clientUserId = Guid.NewGuid();
+            var expertUserId = Guid.NewGuid();
+            var adminUserId = Guid.NewGuid();
+
+            var booking = new Booking
+            {
+                Id = bookingId,
+                UserId = clientUserId,
+                ExpertSlotId = slotId,
+                SpecializationId = 1,
+                Status = BookingStatus.CONFIRMED,
+                PaidAt = DateTimeOffset.UtcNow.AddDays(-1),
+                BookingCode = "BK-20261210-LATE"
+            };
+            var bookingRepo = new Mock<IGenericRepository<Booking>>();
+            bookingRepo.Setup(r => r.GetByIdAsync(bookingId)).ReturnsAsync(booking);
+            _mockUnitOfWork.Setup(u => u.Repository<Booking>()).Returns(bookingRepo.Object);
+
+            // Slot cách hiện tại ~2 giờ (< CancelPartialRefundHours = 4 giờ theo chính sách động)
+            var slotVn = TaxKeepVN.Application.Helpers.BookingHelper.GetVietnamNow().AddHours(2);
+            var slot = new ExpertSlot
+            {
+                Id = slotId,
+                ExpertProfileId = profileId,
+                SlotDate = DateOnly.FromDateTime(slotVn.DateTime),
+                StartTime = TimeOnly.FromDateTime(slotVn.DateTime),
+                EndTime = TimeOnly.FromDateTime(slotVn.AddHours(1).DateTime),
+                IsBooked = true
+            };
+            var slotRepo = new Mock<IGenericRepository<ExpertSlot>>();
+            slotRepo.Setup(r => r.GetByIdAsync(slotId)).ReturnsAsync(slot);
+            _mockUnitOfWork.Setup(u => u.Repository<ExpertSlot>()).Returns(slotRepo.Object);
+
+            var profile = new ExpertProfile { Id = profileId, UserId = expertUserId };
+            var profileRepo = new Mock<IGenericRepository<ExpertProfile>>();
+            profileRepo.Setup(r => r.GetByIdAsync(profileId)).ReturnsAsync(profile);
+            _mockUnitOfWork.Setup(u => u.Repository<ExpertProfile>()).Returns(profileRepo.Object);
+
+            var escrow = new EscrowTransaction
+            {
+                Id = Guid.NewGuid(),
+                BookingId = bookingId,
+                Amount = 500000m,
+                CommissionRate = 20m,
+                CommissionAmount = 100000m,
+                ExpertReceivable = 400000m,
+                EscrowStatus = EscrowStatus.HeldInEscrow
+            };
+            var escrowRepo = new Mock<IGenericRepository<EscrowTransaction>>();
+            escrowRepo.Setup(r => r.FindAsync(It.IsAny<Expression<Func<EscrowTransaction, bool>>>()))
+                      .ReturnsAsync(new List<EscrowTransaction> { escrow });
+            _mockUnitOfWork.Setup(u => u.Repository<EscrowTransaction>()).Returns(escrowRepo.Object);
+
+            var policyRepo = new Mock<IGenericRepository<ConsultationPlatformPolicy>>();
+            policyRepo.Setup(r => r.FindAsync(It.IsAny<Expression<Func<ConsultationPlatformPolicy, bool>>>()))
+                      .ReturnsAsync(new List<ConsultationPlatformPolicy>
+                      {
+                          new ConsultationPlatformPolicy
+                          {
+                              Id = 1,
+                              IsActive = true,
+                              CancelFullRefundHours = 24,
+                              CancelPartialRefundHours = 4,
+                              CancelPartialRefundPercent = 50m
+                          }
+                      });
+            _mockUnitOfWork.Setup(u => u.Repository<ConsultationPlatformPolicy>()).Returns(policyRepo.Object);
+
+            var expertWallet = new UserWallet { Id = Guid.NewGuid(), UserId = expertUserId, WalletType = "EXPERT", AvailableBalance = 100000m, TotalEarned = 100000m };
+            var platformWallet = new UserWallet { Id = Guid.NewGuid(), UserId = adminUserId, WalletType = "PLATFORM", AvailableBalance = 1000000m, TotalEarned = 1000000m };
+            var wallets = new List<UserWallet> { expertWallet, platformWallet };
+
+            var walletRepo = new Mock<IGenericRepository<UserWallet>>();
+            walletRepo.Setup(r => r.FindAsync(It.IsAny<Expression<Func<UserWallet, bool>>>()))
+                      .ReturnsAsync((Expression<Func<UserWallet, bool>> pred) => wallets.Where(pred.Compile()).ToList());
+            _mockUnitOfWork.Setup(u => u.Repository<UserWallet>()).Returns(walletRepo.Object);
+
+            var txRepo = new Mock<IGenericRepository<WalletTransaction>>();
+            _mockUnitOfWork.Setup(u => u.Repository<WalletTransaction>()).Returns(txRepo.Object);
+
+            var notifRepo = new Mock<IGenericRepository<SystemNotification>>();
+            _mockUnitOfWork.Setup(u => u.Repository<SystemNotification>()).Returns(notifRepo.Object);
+
+            var userRepo = new Mock<IGenericRepository<User>>();
+            userRepo.Setup(r => r.GetByIdAsync(clientUserId)).ReturnsAsync(new User { UserId = clientUserId, FullName = "Client" });
+            userRepo.Setup(r => r.GetByIdAsync(expertUserId)).ReturnsAsync(new User { UserId = expertUserId, FullName = "Expert" });
+            _mockUnitOfWork.Setup(u => u.Repository<User>()).Returns(userRepo.Object);
+
+            var specRepo = new Mock<IGenericRepository<Specialization>>();
+            specRepo.Setup(r => r.FindAsync(It.IsAny<Expression<Func<Specialization, bool>>>()))
+                    .ReturnsAsync(new List<Specialization> { new Specialization { Id = 1, Name = "Thuế" } });
+            _mockUnitOfWork.Setup(u => u.Repository<Specialization>()).Returns(specRepo.Object);
+
+            var result = await _service.CancelBookingAsync(clientUserId, bookingId, "Bận đột xuất sát giờ");
+
+            result.Should().NotBeNull();
+            booking.Status.Should().Be(BookingStatus.CANCELLED_BY_USER);
+            booking.RefundStatus.Should().Be("NONE");
+            escrow.EscrowStatus.Should().Be(EscrowStatus.Settled);
+            escrow.SettledAt.Should().NotBeNull();
+            escrow.RefundAmount.Should().Be(0m);
+
+            expertWallet.AvailableBalance.Should().Be(500000m); // 100k + 400k
+            expertWallet.TotalEarned.Should().Be(500000m);
+            platformWallet.AvailableBalance.Should().Be(1100000m); // 1M + 100k
+            platformWallet.TotalEarned.Should().Be(1100000m);
+
+            txRepo.Verify(r => r.AddAsync(It.Is<WalletTransaction>(t =>
+                t.WalletId == expertWallet.Id && t.TransactionType == "DISBURSEMENT" && t.Amount == 400000m)), Times.Once);
+            txRepo.Verify(r => r.AddAsync(It.Is<WalletTransaction>(t =>
+                t.WalletId == platformWallet.Id && t.TransactionType == "COMMISSION_EARNED" && t.Amount == 100000m)), Times.Once);
+            notifRepo.Verify(r => r.AddAsync(It.Is<SystemNotification>(n =>
+                n.UserId == expertUserId && n.NotificationType == "DISBURSEMENT_SUCCESS")), Times.Once);
+        }
+
         #endregion
 
         #region ExpertCancelBookingAsync
