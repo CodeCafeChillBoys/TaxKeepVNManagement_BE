@@ -1,9 +1,10 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
 
 namespace TaxKeepVN.Application.DTOs.OcrAI
 {
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
     public class CertificateOcrRequestMessage
     {
         [JsonPropertyName("taskId")]
@@ -32,5 +33,8 @@ namespace TaxKeepVN.Application.DTOs.OcrAI
 
         [JsonPropertyName("allowedTypes")]
         public List<Dictionary<string, string>>? AllowedTypes { get; set; }
+
+        [JsonPropertyName("appliedThreshold")]
+        public double? AppliedThreshold { get; set; }
     }
 }

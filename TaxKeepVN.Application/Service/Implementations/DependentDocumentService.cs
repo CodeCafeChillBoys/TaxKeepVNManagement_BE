@@ -1,10 +1,13 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Threading.Tasks;
+using TaxKeepVN.Application.Constants;
 using TaxKeepVN.Application.DTOs;
 using TaxKeepVN.Application.Exceptions;
 using TaxKeepVN.Application.Service.Interfaces;
@@ -20,17 +23,29 @@ namespace TaxKeepVN.Application.Service.Implementations
         private readonly IFileStorageService _fileStorageService;
         private readonly IMemoryCache _cache;
         private readonly IOcrService _ocrService;
+        private readonly IRedisCacheService? _redisCache;
+        private readonly ILogger<DependentDocumentService>? _logger;
+        private readonly ISubscriptionQuotaService? _quotaService;
+        private readonly IDependentRuleService _dependentRuleService;
 
         public DependentDocumentService(
             IUnitOfWork unitOfWork, 
             IFileStorageService fileStorageService, 
             IMemoryCache cache,
-            IOcrService ocrService)
+            IOcrService ocrService,
+            IRedisCacheService? redisCache = null,
+            ILogger<DependentDocumentService>? logger = null,
+            ISubscriptionQuotaService? quotaService = null,
+            IDependentRuleService? dependentRuleService = null)
         {
             _unitOfWork = unitOfWork;
             _fileStorageService = fileStorageService;
             _cache = cache;
             _ocrService = ocrService;
+            _redisCache = redisCache;
+            _logger = logger;
+            _quotaService = quotaService;
+            _dependentRuleService = dependentRuleService ?? new DependentRuleService(_unitOfWork, _cache, new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(), _redisCache);
         }
 
         public async Task<UploadDocumentResultDto> UploadDocumentAsync(Guid userId, Guid dependentId, string docTypeString, IFormFile file)
@@ -46,12 +61,12 @@ namespace TaxKeepVN.Application.Service.Implementations
             if (!allowedExtensions.Contains(extension))
                 throw new BadRequestException("INVALID_FILE_TYPE", "Định dạng tệp không hợp lệ. Hệ thống chỉ hỗ trợ PDF, JPG, JPEG, PNG.");
 
-            if (!Enum.TryParse<DocumentType>(docTypeString, true, out var docType))
-                throw new BadRequestException("INVALID_DOC_TYPE", "Loại giấy tờ minh chứng không hợp lệ theo quy định thuế.");
+            if (string.IsNullOrWhiteSpace(docTypeString))
+                throw new BadRequestException("DOC_TYPE_MISSING", "Loại giấy tờ không được để trống.");
+
+            var normalizedDocType = DependentRuleService.NormalizeDocType(docTypeString);
 
             var dependentRepo = _unitOfWork.Repository<Dependent>();
-            // Include Documents to check completion later
-            // Note: Since GenericRepository FindAsync might not eagerly load, we can query documents separately
             var dependent = await dependentRepo.GetByIdAsync(dependentId);
             
             if (dependent == null)
@@ -60,42 +75,119 @@ namespace TaxKeepVN.Application.Service.Implementations
             if (dependent.TaxpayerId != userId)
                 throw new ForbiddenException("Bạn không có quyền cập nhật hồ sơ người phụ thuộc của người khác.");
 
-            // ── AI OCR Cross-check Validation (Kiểm tra đúng loại giấy tờ & đúng người phụ thuộc) ──
-            await _ocrService.ValidateDependentDocumentAsync(dependent, docType, file);
+            if (dependent.Status == DependentStatus.INACTIVE)
+                throw new ConflictException("DEPENDENT_INACTIVE", "Người phụ thuộc đã ngừng hoạt động (INACTIVE). Không thể tải lên thêm giấy tờ minh chứng.");
+
+            // ── Lấy danh sách rule active của nhóm dependent.CurrentGroup ──
+            var activeRules = await GetActiveRulesForGroupAsync(dependent.CurrentGroup);
+
+            if (activeRules != null && activeRules.Count > 0)
+            {
+                var matchingRule = activeRules.FirstOrDefault(r => 
+                    r.DocType.Equals(normalizedDocType, StringComparison.OrdinalIgnoreCase));
+
+                if (matchingRule == null)
+                {
+                    var allRuleRepo = _unitOfWork.Repository<DependentDocumentRule>();
+                    var anyRule = (await allRuleRepo.FindAsync(r => r.DocType == normalizedDocType && !string.IsNullOrEmpty(r.DocName))).FirstOrDefault();
+                    var displayName = anyRule?.DocName ?? (!string.IsNullOrWhiteSpace(docTypeString) ? docTypeString : normalizedDocType);
+                    throw new BadRequestException("DOC_TYPE_NOT_REQUIRED_FOR_GROUP", 
+                        $"Loại giấy tờ '{displayName}' không thuộc danh mục minh chứng của nhóm này.");
+                }
+            }
+            else
+            {
+                throw new BadRequestException(ErrorCodes.Dependent.RulesNotConfigured, 
+                    $"Nhóm '{dependent.CurrentGroup}' chưa được cấu hình danh mục giấy tờ.");
+            }
+
+            var userRepo = _unitOfWork.Repository<User>();
+            var taxpayer = userRepo != null ? await userRepo.GetByIdAsync(userId) : null;
+
+            // ── Kiểm tra và trừ lượt quét OCR theo gói dịch vụ ──
+            if (_quotaService != null)
+            {
+                await _quotaService.CheckAndConsumeOcrScanAsync(userId, 1);
+            }
+
+            // ── AI OCR Cross-check Validation ──
+            var rulesJson = activeRules != null && activeRules.Count > 0
+                ? JsonSerializer.Serialize(activeRules.Select(r => new
+                {
+                    doc_type = r.DocType,
+                    doc_name = r.DocName,
+                    is_mandatory = r.IsMandatory,
+                    description = r.Description,
+                    alternative_group = r.AlternativeGroup
+                }))
+                : null;
+
+            await _ocrService.ValidateDependentDocumentAsync(
+                dependent, 
+                normalizedDocType, 
+                file, 
+                taxpayer, 
+                dependent.CurrentGroup.ToString(), 
+                rulesJson);
 
             var fileUrl = await _fileStorageService.SaveFileAsync(file, "documents");
 
-            var document = new DependentDocument
-            {
-                Id = Guid.NewGuid(),
-                DependentId = dependentId,
-                DocType = docType,
-                FileUrl = fileUrl,
-                FileMimeType = file.ContentType,
-                IsReadable = true,
-                UploadedAt = DateTime.UtcNow
-            };
+            var docRepo = _unitOfWork.Repository<DependentDocument>();
+            var existingDocs = (await docRepo.FindAsync(d => d.DependentId == dependentId && d.DocType == normalizedDocType)).ToList();
 
+            DependentDocument document;
             await _unitOfWork.BeginTransactionAsync();
             try
             {
-                await _unitOfWork.Repository<DependentDocument>().AddAsync(document);
+                if (existingDocs.Count > 0)
+                {
+                    document = existingDocs[0];
+                    document.FileUrl = fileUrl;
+                    document.FileMimeType = file.ContentType;
+                    document.IsReadable = true;
+                    document.UploadedAt = DateTime.UtcNow;
+                    docRepo.Update(document);
+
+                    for (int i = 1; i < existingDocs.Count; i++)
+                    {
+                        docRepo.Remove(existingDocs[i]);
+                    }
+                }
+                else
+                {
+                    document = new DependentDocument
+                    {
+                        Id = Guid.NewGuid(),
+                        DependentId = dependentId,
+                        DocType = normalizedDocType,
+                        FileUrl = fileUrl,
+                        FileMimeType = file.ContentType,
+                        IsReadable = true,
+                        UploadedAt = DateTime.UtcNow
+                    };
+                    await docRepo.AddAsync(document);
+                }
+
                 await _unitOfWork.SaveChangesAsync();
 
-                // Logic: Kiểm tra đủ danh sách giấy tờ bắt buộc dựa trên dynamic rules trong DB
-                var allDocs = await _unitOfWork.Repository<DependentDocument>().FindAsync(d => d.DependentId == dependentId);
-                var uploadedTypes = allDocs.Select(d => d.DocType).ToList();
+                var allDocs = await docRepo.FindAsync(d => d.DependentId == dependentId);
+                var validDocs = allDocs
+                    .Where(d => !dependent.IdentityUpdatedAt.HasValue || d.UploadedAt >= dependent.IdentityUpdatedAt.Value)
+                    .ToList();
+                var uploadedTypes = validDocs.Select(d => d.DocType).Distinct().ToList();
                 
                 var (isComplete, missing) = await CheckProfileCompletionAsync(dependent.CurrentGroup, uploadedTypes);
 
-                // Update Dependent status in DB
-                var newStatus = isComplete ? DependentStatus.ACTIVE : DependentStatus.PENDING_DOCUMENTS;
-                if (dependent.IsProfileComplete != isComplete || dependent.Status != newStatus)
+                if (dependent.Status != DependentStatus.INACTIVE)
                 {
-                    dependent.IsProfileComplete = isComplete;
-                    dependent.Status = newStatus;
-                    dependentRepo.Update(dependent);
-                    await _unitOfWork.SaveChangesAsync();
+                    var newStatus = isComplete ? DependentStatus.ACTIVE : DependentStatus.PENDING_DOCUMENTS;
+                    if (dependent.IsProfileComplete != isComplete || dependent.Status != newStatus)
+                    {
+                        dependent.IsProfileComplete = isComplete;
+                        dependent.Status = newStatus;
+                        dependentRepo.Update(dependent);
+                        await _unitOfWork.SaveChangesAsync();
+                    }
                 }
 
                 await _unitOfWork.CommitTransactionAsync();
@@ -114,117 +206,14 @@ namespace TaxKeepVN.Application.Service.Implementations
             }
         }
 
-        private async Task<(bool isComplete, List<string> missing)> CheckProfileCompletionAsync(DependentGroup group, List<DocumentType> uploadedDocs)
+        private async Task<List<DependentDocumentRule>?> GetActiveRulesForGroupAsync(string group)
         {
-            var groupString = group.ToString();
-            var cacheKey = $"DependentRules_{groupString}";
-
-            // Lấy từ IMemoryCache (hết hạn sau 1 tiếng) để tối ưu hiệu năng mili-giây, tránh query DB liên tục
-            if (!_cache.TryGetValue(cacheKey, out List<DependentDocumentRule>? activeRules) || activeRules == null)
-            {
-                var ruleRepo = _unitOfWork.Repository<DependentDocumentRule>();
-                activeRules = (await ruleRepo.FindAsync(r => r.TargetGroup == groupString && r.IsActive)).ToList();
-
-                var cacheOptions = new MemoryCacheEntryOptions()
-                    .SetAbsoluteExpiration(TimeSpan.FromHours(1));
-
-                _cache.Set(cacheKey, activeRules, cacheOptions);
-            }
-
-            if (activeRules.Any())
-            {
-                var missing = new List<string>();
-                var uploadedNames = uploadedDocs.Select(d => d.ToString()).ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-                if (group == DependentGroup.CHILD_UNDER_18)
-                {
-                    // Theo Thông tư 87: Con dưới 18 tuổi cần Giấy khai sinh HOẶC Căn cước công dân
-                    bool hasBirthCert = uploadedNames.Contains("BIRTH_CERTIFICATE");
-                    bool hasCitizenId = uploadedNames.Contains("CITIZEN_ID");
-                    if (!hasBirthCert && !hasCitizenId)
-                    {
-                        missing.Add("BIRTH_CERTIFICATE_OR_CITIZEN_ID");
-                    }
-
-                    // Kiểm tra các giấy tờ bắt buộc khác ngoài 2 loại trên nếu có cấu hình
-                    var otherMandatory = activeRules.Where(r => r.IsMandatory &&
-                        !r.DocType.Equals("BIRTH_CERTIFICATE", StringComparison.OrdinalIgnoreCase) &&
-                        !r.DocType.Equals("CITIZEN_ID", StringComparison.OrdinalIgnoreCase));
-
-                    foreach (var r in otherMandatory)
-                    {
-                        if (!uploadedNames.Contains(r.DocType))
-                            missing.Add(r.DocType);
-                    }
-                }
-                else
-                {
-                    var mandatoryRules = activeRules.Where(r => r.IsMandatory);
-                    foreach (var rule in mandatoryRules)
-                    {
-                        if (!uploadedNames.Contains(rule.DocType))
-                            missing.Add(rule.DocType);
-                    }
-                }
-
-                return (missing.Count == 0, missing);
-            }
-
-            // Fallback khi chưa cấu hình rule trong database
-            return FallbackCheckProfileCompletion(group, uploadedDocs);
+            return await _dependentRuleService.GetActiveRulesForGroupAsync(group);
         }
 
-        private static (bool isComplete, List<string> missing) FallbackCheckProfileCompletion(DependentGroup group, List<DocumentType> uploadedDocs)
+        private async Task<(bool isComplete, List<string> missing)> CheckProfileCompletionAsync(string group, List<string> uploadedDocs)
         {
-            var missing = new List<string>();
-
-            switch (group)
-            {
-                case DependentGroup.CHILD_UNDER_18:
-                    if (!uploadedDocs.Contains(DocumentType.BIRTH_CERTIFICATE) && !uploadedDocs.Contains(DocumentType.CITIZEN_ID))
-                        missing.Add("BIRTH_CERTIFICATE_OR_CITIZEN_ID");
-                    break;
-                    
-                case DependentGroup.CHILD_OVER_18_DISABLED:
-                    if (!uploadedDocs.Contains(DocumentType.CITIZEN_ID)) missing.Add("CITIZEN_ID");
-                    if (!uploadedDocs.Contains(DocumentType.DISABILITY_CERTIFICATE)) missing.Add("DISABILITY_CERTIFICATE");
-                    break;
-                    
-                case DependentGroup.CHILD_OVER_18_STUDYING:
-                    if (!uploadedDocs.Contains(DocumentType.CITIZEN_ID)) missing.Add("CITIZEN_ID");
-                    if (!uploadedDocs.Contains(DocumentType.STUDENT_CARD)) missing.Add("STUDENT_CARD");
-                    break;
-                    
-                case DependentGroup.SPOUSE_DISABLED:
-                    if (!uploadedDocs.Contains(DocumentType.CITIZEN_ID)) missing.Add("CITIZEN_ID");
-                    if (!uploadedDocs.Contains(DocumentType.MARRIAGE_CERTIFICATE)) missing.Add("MARRIAGE_CERTIFICATE");
-                    if (!uploadedDocs.Contains(DocumentType.DISABILITY_CERTIFICATE)) missing.Add("DISABILITY_CERTIFICATE");
-                    break;
-                    
-                case DependentGroup.SPOUSE_RETIRED:
-                    if (!uploadedDocs.Contains(DocumentType.CITIZEN_ID)) missing.Add("CITIZEN_ID");
-                    if (!uploadedDocs.Contains(DocumentType.MARRIAGE_CERTIFICATE)) missing.Add("MARRIAGE_CERTIFICATE");
-                    break;
-                    
-                case DependentGroup.PARENT_DISABLED:
-                    if (!uploadedDocs.Contains(DocumentType.CITIZEN_ID)) missing.Add("CITIZEN_ID");
-                    if (!uploadedDocs.Contains(DocumentType.RELATIONSHIP_CERTIFICATE)) missing.Add("RELATIONSHIP_CERTIFICATE");
-                    if (!uploadedDocs.Contains(DocumentType.DISABILITY_CERTIFICATE)) missing.Add("DISABILITY_CERTIFICATE");
-                    break;
-                    
-                case DependentGroup.PARENT_RETIRED:
-                    if (!uploadedDocs.Contains(DocumentType.CITIZEN_ID)) missing.Add("CITIZEN_ID");
-                    if (!uploadedDocs.Contains(DocumentType.RELATIONSHIP_CERTIFICATE)) missing.Add("RELATIONSHIP_CERTIFICATE");
-                    break;
-                    
-                case DependentGroup.OTHER_HELPLESS:
-                    if (!uploadedDocs.Contains(DocumentType.CITIZEN_ID)) missing.Add("CITIZEN_ID");
-                    if (!uploadedDocs.Contains(DocumentType.RELATIONSHIP_CERTIFICATE)) missing.Add("RELATIONSHIP_CERTIFICATE");
-                    if (!uploadedDocs.Contains(DocumentType.SUPPORT_COMMITMENT_FORM)) missing.Add("SUPPORT_COMMITMENT_FORM");
-                    break;
-            }
-
-            return (missing.Count == 0, missing);
+            return await _dependentRuleService.ComputeMissingDocumentsAsync(group, uploadedDocs);
         }
     }
 }

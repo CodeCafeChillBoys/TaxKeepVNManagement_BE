@@ -1,9 +1,11 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -11,12 +13,13 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using TaxKeepVN.Application.DTOs.TaxAI;
 using TaxKeepVN.Application.Service.Interfaces;
+using TaxKeepVNManagementSystem.Attributes;
 
 namespace TaxKeepVNManagementSystem.Controllers
 {
     [ApiController]
-    [Route("api/admin/tax-rules")]
-    [Authorize]
+    [Route("api/v1/admin/tax-rules")]
+    [HasPermission("admin.tax_rule.manage")]
     public class TaxAdminController : ControllerBase
     {
         private readonly ITaxAIProducerService _producerService;
@@ -71,6 +74,107 @@ namespace TaxKeepVNManagementSystem.Controllers
             return Accepted(new { message = "Tai lieu dang duoc AI phan tich.", taskId, adminId });
         }
 
+        [HttpGet]
+        public Task<IActionResult> GetTaxRules(CancellationToken cancellationToken) =>
+            ForwardTaxRuleRequestAsync(HttpMethod.Get, "/api/tax-rules", cancellationToken);
+
+        [HttpGet("year/{taxYear:int}")]
+        public Task<IActionResult> GetTaxRulesByYear([FromRoute] int taxYear, CancellationToken cancellationToken) =>
+            ForwardTaxRuleRequestAsync(HttpMethod.Get, $"/api/tax-rules/year/{taxYear}", cancellationToken);
+
+        [HttpGet("{id:guid}")]
+        public Task<IActionResult> GetTaxRule([FromRoute] Guid id, CancellationToken cancellationToken) =>
+            ForwardTaxRuleRequestAsync(HttpMethod.Get, $"/api/tax-rules/{id}", cancellationToken);
+
+        [HttpPut("{id:guid}")]
+        [Consumes("application/json")]
+        public Task<IActionResult> UpdateTaxRule(
+            [FromRoute] Guid id,
+            [FromBody] JsonElement payload,
+            CancellationToken cancellationToken) =>
+            ForwardTaxRuleRequestAsync(HttpMethod.Put, $"/api/tax-rules/{id}", cancellationToken, JsonContent.Create(payload));
+
+        [HttpPost("{ruleId:guid}/dependent-rules")]
+        [Consumes("application/json")]
+        public Task<IActionResult> CreateDependentRule(
+            [FromRoute] Guid ruleId,
+            [FromBody] JsonElement payload,
+            CancellationToken cancellationToken) =>
+            ForwardTaxRuleRequestAsync(HttpMethod.Post, $"/api/tax-rules/{ruleId}/dependent-rules", cancellationToken, JsonContent.Create(payload));
+
+        [HttpPut("dependent-rules/{dependentRuleId:guid}")]
+        [Consumes("application/json")]
+        public Task<IActionResult> UpdateDependentRule(
+            [FromRoute] Guid dependentRuleId,
+            [FromBody] JsonElement payload,
+            CancellationToken cancellationToken) =>
+            ForwardTaxRuleRequestAsync(HttpMethod.Put, $"/api/tax-rules/dependent-rules/{dependentRuleId}", cancellationToken, JsonContent.Create(payload));
+
+        [HttpDelete("dependent-rules/{dependentRuleId:guid}")]
+        public Task<IActionResult> DeleteDependentRule(
+            [FromRoute] Guid dependentRuleId,
+            CancellationToken cancellationToken) =>
+            ForwardTaxRuleRequestAsync(HttpMethod.Delete, $"/api/tax-rules/dependent-rules/{dependentRuleId}", cancellationToken);
+
+        [HttpPost("dependent-rules/{dependentRuleId:guid}/documents")]
+        [Consumes("application/json")]
+        public Task<IActionResult> AddRequiredDocument(
+            [FromRoute] Guid dependentRuleId,
+            [FromBody] JsonElement payload,
+            CancellationToken cancellationToken) =>
+            ForwardTaxRuleRequestAsync(HttpMethod.Post, $"/api/tax-rules/dependent-rules/{dependentRuleId}/documents", cancellationToken, JsonContent.Create(payload));
+
+        [HttpPut("dependent-rules/documents/{documentId:guid}")]
+        [Consumes("application/json")]
+        public Task<IActionResult> UpdateRequiredDocument(
+            [FromRoute] Guid documentId,
+            [FromBody] JsonElement payload,
+            CancellationToken cancellationToken) =>
+            ForwardTaxRuleRequestAsync(HttpMethod.Put, $"/api/tax-rules/dependent-rules/documents/{documentId}", cancellationToken, JsonContent.Create(payload));
+
+        [HttpDelete("dependent-rules/documents/{documentId:guid}")]
+        public Task<IActionResult> DeleteRequiredDocument(
+            [FromRoute] Guid documentId,
+            CancellationToken cancellationToken) =>
+            ForwardTaxRuleRequestAsync(HttpMethod.Delete, $"/api/tax-rules/dependent-rules/documents/{documentId}", cancellationToken);
+
+        private async Task<IActionResult> ForwardTaxRuleRequestAsync(
+            HttpMethod method,
+            string path,
+            CancellationToken cancellationToken,
+            HttpContent? content = null)
+        {
+            using var request = new HttpRequestMessage(method, path) { Content = content };
+            var httpClient = _httpClientFactory.CreateClient("TaxAIService");
+
+            try
+            {
+                using var response = await httpClient.SendAsync(request, cancellationToken);
+                var body = await response.Content.ReadAsStringAsync(cancellationToken);
+                var mediaType = response.Content.Headers.ContentType?.MediaType;
+                var isJson = mediaType == "application/json" ||
+                    mediaType?.EndsWith("+json", StringComparison.OrdinalIgnoreCase) == true;
+
+                return new ContentResult
+                {
+                    StatusCode = (int)response.StatusCode,
+                    Content = body,
+                    ContentType = isJson ? mediaType : "text/plain"
+                };
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                return StatusCode(StatusCodes.Status504GatewayTimeout,
+                    new { message = "TaxAIService phan hoi qua thoi gian cho." });
+            }
+            catch (HttpRequestException ex)
+            {
+                _logger.LogWarning(ex, "[TaxAdmin] TaxAIService request failed for {Method} {Path}.", method, path);
+                return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                    new { message = "Khong the ket noi TaxAIService." });
+            }
+        }
+
         [HttpPost("{id:guid}/approve")]
         [ProducesResponseType(StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -106,8 +210,8 @@ namespace TaxKeepVNManagementSystem.Controllers
                         var depRules = detail?.Data?.DependentRules;
                         if (depRules != null && depRules.Count > 0)
                         {
-                            var (added, updated) = await _dependentRuleService.SyncFromAiAsync(depRules);
-                            _logger.LogInformation("[TaxAdmin] Auto-sync sau Approve ruleSetId={Id}: +{Added} moi, {Updated} cap nhat.", id, added, updated);
+                            var (added, updated, deactivated) = await _dependentRuleService.SyncFromAiAsync(depRules);
+                            _logger.LogInformation("[TaxAdmin] Auto-sync sau Approve ruleSetId={Id}: +{Added} moi, {Updated} cap nhat, {Deactivated} vo hieu hoa.", id, added, updated, deactivated);
                         }
                         else
                         {
@@ -137,8 +241,9 @@ namespace TaxKeepVNManagementSystem.Controllers
         [ProducesResponseType(StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
-        public async Task<IActionResult> SyncActiveTaxRules()
+        public async Task<IActionResult> SyncActiveTaxRules([FromQuery] int? taxYear = null)
         {
+            var targetYear = taxYear ?? DateTime.UtcNow.Year;
             var httpClient = _httpClientFactory.CreateClient("TaxAIService");
             try
             {
@@ -154,14 +259,21 @@ namespace TaxKeepVNManagementSystem.Controllers
                     return NotFound(new { message = "TaxAIService chua co bo luat nao." });
 
                 var activeSets = ruleSets.FindAll(r =>
-                    string.Equals(r.Status, "Active", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(r.Status, "ACTIVE", StringComparison.OrdinalIgnoreCase));
+                    (string.Equals(r.Status, "Active", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(r.Status, "ACTIVE", StringComparison.OrdinalIgnoreCase)) &&
+                    r.TaxYear == targetYear);
 
                 if (activeSets.Count == 0)
-                    return NotFound(new { message = "Khong co bo luat nao dang Active trong TaxAIService." });
+                    return NotFound(new { message = $"Khong co bo luat nao dang Active cho nam thue {targetYear} trong TaxAIService." });
+
+                // Có nhiều bộ cùng năm thì lấy bộ có effectiveDate mới nhất
+                var selectedSets = activeSets
+                    .OrderByDescending(r => r.EffectiveDate ?? DateTime.MinValue)
+                    .Take(1)
+                    .ToList();
 
                 var allDepRules = new System.Collections.Generic.List<TaxKeepVN.Application.DTOs.TaxAI.DependentRuleFromAiDto>();
-                foreach (var ruleSet in activeSets)
+                foreach (var ruleSet in selectedSets)
                 {
                     if (ruleSet.RuleSetId == null) continue;
                     var detailResp = await httpClient.GetAsync($"/api/tax-rules/{ruleSet.RuleSetId}");
@@ -174,22 +286,25 @@ namespace TaxKeepVNManagementSystem.Controllers
                     }
                 }
 
-                int totalAdded = 0, totalUpdated = 0;
+                int totalAdded = 0, totalUpdated = 0, totalDeactivated = 0;
                 if (allDepRules.Count > 0)
                 {
-                    var (added, updated) = await _dependentRuleService.SyncFromAiAsync(allDepRules);
+                    var (added, updated, deactivated) = await _dependentRuleService.SyncFromAiAsync(allDepRules);
                     totalAdded = added;
                     totalUpdated = updated;
+                    totalDeactivated = deactivated;
                 }
 
-                _logger.LogInformation("[TaxAdmin] sync-active hoan tat: +{Added} moi, {Updated} cap nhat.", totalAdded, totalUpdated);
+                _logger.LogInformation("[TaxAdmin] sync-active hoan tat: taxYear={TaxYear}, +{Added} moi, {Updated} cap nhat, {Deactivated} vo hieu hoa.", targetYear, totalAdded, totalUpdated, totalDeactivated);
 
                 return Ok(new
                 {
                     message = "Dong bo bo luat Active tu TaxAIService thanh cong.",
-                    activeSetsCount = activeSets.Count,
+                    taxYear = targetYear,
+                    activeSetsCount = selectedSets.Count,
                     added = totalAdded,
-                    updated = totalUpdated
+                    updated = totalUpdated,
+                    deactivated = totalDeactivated
                 });
             }
             catch (HttpRequestException ex)

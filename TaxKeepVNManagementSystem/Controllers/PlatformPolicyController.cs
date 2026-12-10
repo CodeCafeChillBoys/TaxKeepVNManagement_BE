@@ -8,12 +8,13 @@ using TaxKeepVN.Application.DTOs.PlatformPolicy;
 using TaxKeepVN.Application.DTOs.Responses;
 using TaxKeepVN.Domain.Entities;
 using TaxKeepVN.Domain.IRepositories;
+using TaxKeepVNManagementSystem.Attributes;
 
 namespace TaxKeepVNManagementSystem.Controllers
 {
     [ApiController]
     [Route("api/v1/admin/platform-policy")]
-    [Authorize(Roles = "admin")]
+    [HasPermission("admin.platform_policy.manage")]
     [Tags("Admin - Platform Policy (Chính sách sàn tư vấn & Escrow)")]
     public class PlatformPolicyController : ControllerBase
     {
@@ -48,8 +49,6 @@ namespace TaxKeepVNManagementSystem.Controllers
                 policy = new ConsultationPlatformPolicy
                 {
                     Id = 1,
-                    ExpertMinFeeVnd = 100000m,
-                    ExpertMaxFeeVnd = 2000000m,
                     BookingSlotHoldMinutes = 10,
                     BookingMinLeadTimeHours = 4,
                     ExpertConfirmTimeoutHours = 2,
@@ -114,14 +113,6 @@ namespace TaxKeepVNManagementSystem.Controllers
             }
 
             // Kiểm tra tính nhất quán logic nghiệp vụ
-            var effectiveMinFee = request.ExpertMinFeeVnd ?? policy.ExpertMinFeeVnd;
-            var effectiveMaxFee = request.ExpertMaxFeeVnd ?? policy.ExpertMaxFeeVnd;
-            if (effectiveMinFee > effectiveMaxFee)
-            {
-                return BadRequest(ApiResponse<object>.Fail("INVALID_FEE_RANGE",
-                    $"Phí tư vấn tối thiểu ({effectiveMinFee:N0} đ) không được lớn hơn phí tư vấn tối đa ({effectiveMaxFee:N0} đ)."));
-            }
-
             var effectiveCancelFull = request.CancelFullRefundHours ?? policy.CancelFullRefundHours;
             var effectiveCancelPartial = request.CancelPartialRefundHours ?? policy.CancelPartialRefundHours;
             if (effectiveCancelFull < effectiveCancelPartial)
@@ -131,8 +122,6 @@ namespace TaxKeepVNManagementSystem.Controllers
             }
 
             // Gán các giá trị được cập nhật
-            if (request.ExpertMinFeeVnd.HasValue) policy.ExpertMinFeeVnd = request.ExpertMinFeeVnd.Value;
-            if (request.ExpertMaxFeeVnd.HasValue) policy.ExpertMaxFeeVnd = request.ExpertMaxFeeVnd.Value;
             if (request.BookingSlotHoldMinutes.HasValue) policy.BookingSlotHoldMinutes = request.BookingSlotHoldMinutes.Value;
             if (request.BookingMinLeadTimeHours.HasValue) policy.BookingMinLeadTimeHours = request.BookingMinLeadTimeHours.Value;
             if (request.ExpertConfirmTimeoutHours.HasValue) policy.ExpertConfirmTimeoutHours = request.ExpertConfirmTimeoutHours.Value;
@@ -150,6 +139,12 @@ namespace TaxKeepVNManagementSystem.Controllers
             if (request.ExpertLateCancelPenaltyVnd.HasValue) policy.ExpertLateCancelPenaltyVnd = request.ExpertLateCancelPenaltyVnd.Value;
             if (request.DisputeWindowHours.HasValue) policy.DisputeWindowHours = request.DisputeWindowHours.Value;
             if (request.DisputeExpertReplyHours.HasValue) policy.DisputeExpertReplyHours = request.DisputeExpertReplyHours.Value;
+            if (request.ChatMessageMaxLength.HasValue) policy.ChatMessageMaxLength = request.ChatMessageMaxLength.Value;
+            if (!string.IsNullOrWhiteSpace(request.ChatAllowedAttachmentTypes)) policy.ChatAllowedAttachmentTypes = request.ChatAllowedAttachmentTypes.Trim();
+            if (request.ChatMaxAttachmentUrlLength.HasValue) policy.ChatMaxAttachmentUrlLength = request.ChatMaxAttachmentUrlLength.Value;
+            if (request.ChatHistoryDefaultPageSize.HasValue) policy.ChatHistoryDefaultPageSize = request.ChatHistoryDefaultPageSize.Value;
+            if (request.ChatHistoryMaxPageSize.HasValue) policy.ChatHistoryMaxPageSize = request.ChatHistoryMaxPageSize.Value;
+            if (!string.IsNullOrWhiteSpace(request.ChatRoomUrlBase)) policy.ChatRoomUrlBase = request.ChatRoomUrlBase.Trim();
 
             policy.UpdatedAt = DateTimeOffset.UtcNow;
 
@@ -177,8 +172,6 @@ namespace TaxKeepVNManagementSystem.Controllers
             return new PlatformPolicyResponseDto
             {
                 Id = p.Id,
-                ExpertMinFeeVnd = p.ExpertMinFeeVnd,
-                ExpertMaxFeeVnd = p.ExpertMaxFeeVnd,
                 BookingSlotHoldMinutes = p.BookingSlotHoldMinutes,
                 BookingMinLeadTimeHours = p.BookingMinLeadTimeHours,
                 ExpertConfirmTimeoutHours = p.ExpertConfirmTimeoutHours,
@@ -196,6 +189,12 @@ namespace TaxKeepVNManagementSystem.Controllers
                 ExpertLateCancelPenaltyVnd = p.ExpertLateCancelPenaltyVnd,
                 DisputeWindowHours = p.DisputeWindowHours,
                 DisputeExpertReplyHours = p.DisputeExpertReplyHours,
+                ChatMessageMaxLength = p.ChatMessageMaxLength,
+                ChatAllowedAttachmentTypes = p.ChatAllowedAttachmentTypes,
+                ChatMaxAttachmentUrlLength = p.ChatMaxAttachmentUrlLength,
+                ChatHistoryDefaultPageSize = p.ChatHistoryDefaultPageSize,
+                ChatHistoryMaxPageSize = p.ChatHistoryMaxPageSize,
+                ChatRoomUrlBase = p.ChatRoomUrlBase,
                 IsActive = p.IsActive,
                 UpdatedAt = p.UpdatedAt
             };

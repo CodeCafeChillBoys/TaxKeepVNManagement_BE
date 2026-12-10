@@ -22,6 +22,211 @@ namespace TaxKeepVN.Infrastructure.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("TaxKeepDomain.Entities.Permission", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("code");
+
+                    b.Property<string>("GroupName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("group_name");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("name");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("idx_permissions_code");
+
+                    b.ToTable("permissions", (string)null);
+                });
+
+            modelBuilder.Entity("TaxKeepDomain.Entities.RolePermission", b =>
+                {
+                    b.Property<int>("RoleId")
+                        .HasColumnType("integer")
+                        .HasColumnName("role_id");
+
+                    b.Property<int>("PermissionId")
+                        .HasColumnType("integer")
+                        .HasColumnName("permission_id");
+
+                    b.HasKey("RoleId", "PermissionId");
+
+                    b.HasIndex("PermissionId");
+
+                    b.ToTable("role_permissions", (string)null);
+                });
+
+            modelBuilder.Entity("TaxKeepVN.Domain.Entities.AdminDashboardConfiguration", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("CacheTtlSeconds")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(120)
+                        .HasColumnName("cache_ttl_seconds");
+
+                    b.Property<int>("DefaultDateRangeDays")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(30)
+                        .HasColumnName("default_date_range_days");
+
+                    b.Property<string>("DefaultTrendGranularity")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("DAY")
+                        .HasColumnName("default_trend_granularity");
+
+                    b.Property<string>("EnabledWidgetsJson")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("enabled_widgets_json");
+
+                    b.Property<int>("ExpertAppSlaHours")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(48)
+                        .HasColumnName("expert_app_sla_hours");
+
+                    b.Property<int>("FlaggedReviewWarningThreshold")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(5)
+                        .HasColumnName("flagged_review_warning_threshold");
+
+                    b.Property<decimal>("HighValueWithdrawalAlertVnd")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("decimal(18,2)")
+                        .HasDefaultValue(5000000m)
+                        .HasColumnName("high_value_withdrawal_alert_vnd");
+
+                    b.Property<decimal>("LowOcrConfidenceWarningRatePercent")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("decimal(5,2)")
+                        .HasDefaultValue(15m)
+                        .HasColumnName("low_ocr_confidence_warning_rate_percent");
+
+                    b.Property<int>("MaxDateRangeDays")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(365)
+                        .HasColumnName("max_date_range_days");
+
+                    b.Property<int>("OpenDisputeWarningThreshold")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(3)
+                        .HasColumnName("open_dispute_warning_threshold");
+
+                    b.Property<int>("PendingAiGroupWarningThreshold")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("pending_ai_group_warning_threshold");
+
+                    b.Property<int>("PendingExpertAppWarningThreshold")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(5)
+                        .HasColumnName("pending_expert_app_warning_threshold");
+
+                    b.Property<int>("PendingWithdrawalSlaHours")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(24)
+                        .HasColumnName("pending_withdrawal_sla_hours");
+
+                    b.Property<int>("PendingWithdrawalWarningThreshold")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(5)
+                        .HasColumnName("pending_withdrawal_warning_threshold");
+
+                    b.Property<int>("QuotaNearLimitPercent")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(80)
+                        .HasColumnName("quota_near_limit_percent");
+
+                    b.Property<int>("RecentActivitiesLimit")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(10)
+                        .HasColumnName("recent_activities_limit");
+
+                    b.Property<int>("TopExpertsLimit")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(5)
+                        .HasColumnName("top_experts_limit");
+
+                    b.Property<int>("TopPlansLimit")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(5)
+                        .HasColumnName("top_plans_limit");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("admin_dashboard_configurations", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            CacheTtlSeconds = 120,
+                            DefaultDateRangeDays = 30,
+                            DefaultTrendGranularity = "DAY",
+                            EnabledWidgetsJson = "[\"overview\",\"action_queue\",\"revenue_trends\",\"operations\",\"top_performers\"]",
+                            ExpertAppSlaHours = 48,
+                            FlaggedReviewWarningThreshold = 5,
+                            HighValueWithdrawalAlertVnd = 5000000m,
+                            LowOcrConfidenceWarningRatePercent = 15m,
+                            MaxDateRangeDays = 365,
+                            OpenDisputeWarningThreshold = 3,
+                            PendingAiGroupWarningThreshold = 1,
+                            PendingExpertAppWarningThreshold = 5,
+                            PendingWithdrawalSlaHours = 24,
+                            PendingWithdrawalWarningThreshold = 5,
+                            QuotaNearLimitPercent = 80,
+                            RecentActivitiesLimit = 10,
+                            TopExpertsLimit = 5,
+                            TopPlansLimit = 5,
+                            UpdatedAt = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
+                        });
+                });
+
             modelBuilder.Entity("TaxKeepVN.Domain.Entities.Booking", b =>
                 {
                     b.Property<Guid>("Id")
@@ -362,6 +567,75 @@ namespace TaxKeepVN.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("TaxKeepVN.Domain.Entities.ConsultationMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("AttachmentType")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("attachment_type");
+
+                    b.Property<string>("AttachmentUrl")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("attachment_url");
+
+                    b.Property<Guid>("BookingId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("booking_id");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)")
+                        .HasColumnName("content");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<bool>("IsRead")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_read");
+
+                    b.Property<string>("SenderAvatarUrl")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("sender_avatar_url");
+
+                    b.Property<Guid>("SenderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sender_id");
+
+                    b.Property<string>("SenderName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("sender_name");
+
+                    b.Property<string>("SenderRole")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("sender_role");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BookingId")
+                        .HasDatabaseName("ix_consultation_messages_booking_id");
+
+                    b.HasIndex("CreatedAt")
+                        .HasDatabaseName("ix_consultation_messages_created_at");
+
+                    b.ToTable("consultation_messages", (string)null);
+                });
+
             modelBuilder.Entity("TaxKeepVN.Domain.Entities.ConsultationPlatformPolicy", b =>
                 {
                     b.Property<int>("Id")
@@ -391,6 +665,46 @@ namespace TaxKeepVN.Infrastructure.Migrations
                         .HasPrecision(5, 2)
                         .HasColumnType("numeric(5,2)")
                         .HasColumnName("cancel_partial_refund_percent");
+
+                    b.Property<string>("ChatAllowedAttachmentTypes")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasDefaultValue("IMAGE,PDF,DOCUMENT")
+                        .HasColumnName("chat_allowed_attachment_types");
+
+                    b.Property<int>("ChatHistoryDefaultPageSize")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(50)
+                        .HasColumnName("chat_history_default_page_size");
+
+                    b.Property<int>("ChatHistoryMaxPageSize")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(100)
+                        .HasColumnName("chat_history_max_page_size");
+
+                    b.Property<int>("ChatMaxAttachmentUrlLength")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1000)
+                        .HasColumnName("chat_max_attachment_url_length");
+
+                    b.Property<int>("ChatMessageMaxLength")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(4000)
+                        .HasColumnName("chat_message_max_length");
+
+                    b.Property<string>("ChatRoomUrlBase")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasDefaultValue("https://meet.jit.si")
+                        .HasColumnName("chat_room_url_base");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -424,16 +738,6 @@ namespace TaxKeepVN.Infrastructure.Migrations
                     b.Property<int>("ExpertMaxDailySlots")
                         .HasColumnType("integer")
                         .HasColumnName("expert_max_daily_slots");
-
-                    b.Property<decimal>("ExpertMaxFeeVnd")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
-                        .HasColumnName("expert_max_fee_vnd");
-
-                    b.Property<decimal>("ExpertMinFeeVnd")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
-                        .HasColumnName("expert_min_fee_vnd");
 
                     b.Property<decimal>("ExpertMinWithdrawalVnd")
                         .HasPrecision(18, 2)
@@ -578,7 +882,8 @@ namespace TaxKeepVN.Infrastructure.Migrations
 
                     b.Property<string>("CurrentGroup")
                         .IsRequired()
-                        .HasColumnType("text")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
                         .HasColumnName("current_group");
 
                     b.Property<string>("EffectiveFromMonth")
@@ -595,6 +900,15 @@ namespace TaxKeepVN.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("full_name");
+
+                    b.Property<string>("Gender")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("gender");
+
+                    b.Property<DateTime?>("IdentityUpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("identity_updated_at");
 
                     b.Property<bool>("IsDeleted")
                         .ValueGeneratedOnAdd()
@@ -614,7 +928,8 @@ namespace TaxKeepVN.Infrastructure.Migrations
 
                     b.Property<string>("Relationship")
                         .IsRequired()
-                        .HasColumnType("text")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
                         .HasColumnName("relationship");
 
                     b.Property<string>("Status")
@@ -699,6 +1014,11 @@ namespace TaxKeepVN.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("rule_id");
 
+                    b.Property<string>("AlternativeGroup")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("alternative_group");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -706,6 +1026,11 @@ namespace TaxKeepVN.Infrastructure.Migrations
                     b.Property<string>("Description")
                         .HasColumnType("text")
                         .HasColumnName("description");
+
+                    b.Property<string>("DocName")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("doc_name");
 
                     b.Property<string>("DocType")
                         .IsRequired()
@@ -725,6 +1050,14 @@ namespace TaxKeepVN.Infrastructure.Migrations
                         .HasDefaultValue(true)
                         .HasColumnName("is_mandatory");
 
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("ADMIN")
+                        .HasColumnName("source");
+
                     b.Property<string>("TargetGroup")
                         .IsRequired()
                         .HasMaxLength(50)
@@ -739,9 +1072,271 @@ namespace TaxKeepVN.Infrastructure.Migrations
 
                     b.HasIndex("TargetGroup", "DocType")
                         .IsUnique()
-                        .HasDatabaseName("uq_group_doc_rule");
+                        .HasDatabaseName("uq_group_doc_rule_without_alternative_group")
+                        .HasFilter("\"alternative_group\" IS NULL");
+
+                    b.HasIndex("TargetGroup", "DocType", "AlternativeGroup")
+                        .IsUnique()
+                        .HasDatabaseName("uq_group_doc_rule_with_alternative_group")
+                        .HasFilter("\"alternative_group\" IS NOT NULL");
 
                     b.ToTable("dependent_document_rules", (string)null);
+                });
+
+            modelBuilder.Entity("TaxKeepVN.Domain.Entities.DependentGroupCatalog", b =>
+                {
+                    b.Property<string>("Code")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("code");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<int>("DisplayOrder")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("display_order");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<int>("Level")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("level");
+
+                    b.Property<int?>("MaxAge")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_age");
+
+                    b.Property<int?>("MinAge")
+                        .HasColumnType("integer")
+                        .HasColumnName("min_age");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("RelationshipCode")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("relationship_code");
+
+                    b.Property<bool>("RequireDisabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("require_disabled");
+
+                    b.Property<bool>("RequireStudying")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("require_studying");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("ADMIN")
+                        .HasColumnName("source");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Code");
+
+                    b.HasIndex("RelationshipCode");
+
+                    b.ToTable("dependent_groups", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Code = "CHILD_UNDER_18",
+                            CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
+                            DisplayOrder = 1,
+                            IsActive = true,
+                            Level = 0,
+                            MaxAge = 18,
+                            Name = "Con dưới 18 tuổi",
+                            RelationshipCode = "CHILD",
+                            RequireDisabled = false,
+                            RequireStudying = false,
+                            Source = "SEED",
+                            UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Code = "CHILD_OVER_18_DISABLED",
+                            CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
+                            DisplayOrder = 2,
+                            IsActive = true,
+                            Level = 1,
+                            MinAge = 18,
+                            Name = "Con từ 18 tuổi trở lên bị khuyết tật",
+                            RelationshipCode = "CHILD",
+                            RequireDisabled = true,
+                            RequireStudying = false,
+                            Source = "SEED",
+                            UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Code = "CHILD_OVER_18_STUDYING",
+                            CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
+                            DisplayOrder = 3,
+                            IsActive = true,
+                            Level = 1,
+                            MinAge = 18,
+                            Name = "Con từ 18 tuổi trở lên đang đi học",
+                            RelationshipCode = "CHILD",
+                            RequireDisabled = false,
+                            RequireStudying = true,
+                            Source = "SEED",
+                            UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Code = "SPOUSE_DISABLED",
+                            CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
+                            DisplayOrder = 4,
+                            IsActive = true,
+                            Level = 0,
+                            Name = "Vợ/Chồng khuyết tật",
+                            RelationshipCode = "SPOUSE",
+                            RequireDisabled = true,
+                            RequireStudying = false,
+                            Source = "SEED",
+                            UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Code = "SPOUSE_RETIRED",
+                            CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
+                            DisplayOrder = 5,
+                            IsActive = true,
+                            Level = 1,
+                            Name = "Vợ/Chồng ngoài độ tuổi lao động",
+                            RelationshipCode = "SPOUSE",
+                            RequireDisabled = false,
+                            RequireStudying = false,
+                            Source = "SEED",
+                            UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Code = "PARENT_DISABLED",
+                            CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
+                            DisplayOrder = 6,
+                            IsActive = true,
+                            Level = 0,
+                            Name = "Cha/Mẹ khuyết tật",
+                            RelationshipCode = "PARENT",
+                            RequireDisabled = true,
+                            RequireStudying = false,
+                            Source = "SEED",
+                            UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Code = "PARENT_RETIRED",
+                            CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
+                            DisplayOrder = 7,
+                            IsActive = true,
+                            Level = 1,
+                            Name = "Cha/Mẹ ngoài độ tuổi lao động",
+                            RelationshipCode = "PARENT",
+                            RequireDisabled = false,
+                            RequireStudying = false,
+                            Source = "SEED",
+                            UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Code = "OTHER_HELPLESS",
+                            CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
+                            DisplayOrder = 8,
+                            IsActive = true,
+                            Level = 0,
+                            Name = "Cá nhân không nơi nương tựa khác",
+                            RelationshipCode = "OTHER_DEPENDENT",
+                            RequireDisabled = false,
+                            RequireStudying = false,
+                            Source = "SEED",
+                            UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc)
+                        });
+                });
+
+            modelBuilder.Entity("TaxKeepVN.Domain.Entities.DependentRelationshipCatalog", b =>
+                {
+                    b.Property<string>("Code")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("code");
+
+                    b.Property<int>("DisplayOrder")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("display_order");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("name");
+
+                    b.HasKey("Code");
+
+                    b.ToTable("dependent_relationships", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Code = "CHILD",
+                            DisplayOrder = 1,
+                            IsActive = true,
+                            Name = "Con"
+                        },
+                        new
+                        {
+                            Code = "SPOUSE",
+                            DisplayOrder = 2,
+                            IsActive = true,
+                            Name = "Vợ/chồng"
+                        },
+                        new
+                        {
+                            Code = "PARENT",
+                            DisplayOrder = 3,
+                            IsActive = true,
+                            Name = "Cha/mẹ"
+                        },
+                        new
+                        {
+                            Code = "OTHER_DEPENDENT",
+                            DisplayOrder = 4,
+                            IsActive = true,
+                            Name = "Cá nhân khác không nơi nương tựa"
+                        });
                 });
 
             modelBuilder.Entity("TaxKeepVN.Domain.Entities.Document", b =>
@@ -750,6 +1345,10 @@ namespace TaxKeepVN.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<decimal?>("AppliedThreshold")
+                        .HasColumnType("numeric(5,4)")
+                        .HasColumnName("applied_threshold");
 
                     b.Property<string>("BuyerAddress")
                         .HasColumnType("text")
@@ -820,6 +1419,10 @@ namespace TaxKeepVN.Infrastructure.Migrations
                         .HasDefaultValue(false)
                         .HasColumnName("is_not_reimbursed");
 
+                    b.Property<bool?>("IsPassedThreshold")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_passed_threshold");
+
                     b.Property<bool?>("IsYearValid")
                         .HasColumnType("boolean")
                         .HasColumnName("is_year_valid");
@@ -837,6 +1440,10 @@ namespace TaxKeepVN.Infrastructure.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)")
                         .HasColumnName("original_filename");
+
+                    b.Property<decimal?>("OverallConfidence")
+                        .HasColumnType("numeric(5,4)")
+                        .HasColumnName("overall_confidence");
 
                     b.Property<string>("PaymentMethod")
                         .HasMaxLength(100)
@@ -1745,6 +2352,12 @@ namespace TaxKeepVN.Infrastructure.Migrations
                         .HasColumnType("double precision")
                         .HasColumnName("slot_availability_weight");
 
+                    b.Property<int>("TopFeaturedExpertsLimit")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(6)
+                        .HasColumnName("top_featured_experts_limit");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
@@ -1775,6 +2388,7 @@ namespace TaxKeepVN.Infrastructure.Migrations
                             SearchInJobTitle = true,
                             SearchInSpecializations = true,
                             SlotAvailabilityWeight = 0.14999999999999999,
+                            TopFeaturedExpertsLimit = 6,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             VerifiedCertificateWeight = 0.10000000000000001
                         });
@@ -1972,6 +2586,331 @@ namespace TaxKeepVN.Infrastructure.Migrations
                     b.ToTable("income_sources");
                 });
 
+            modelBuilder.Entity("TaxKeepVN.Domain.Entities.MedicalEligibleCategory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("CategoryCode")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("category_code");
+
+                    b.Property<string>("CategoryName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("category_name");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("text")
+                        .HasColumnName("description");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<bool>("IsEligible")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_eligible");
+
+                    b.Property<string>("Keywords")
+                        .HasColumnType("text")
+                        .HasColumnName("keywords");
+
+                    b.Property<string>("SectionCode")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("section_code");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CategoryCode")
+                        .IsUnique()
+                        .HasDatabaseName("idx_medical_eligible_categories_code");
+
+                    b.ToTable("medical_eligible_categories", (string)null);
+                });
+
+            modelBuilder.Entity("TaxKeepVN.Domain.Entities.MedicalStatement", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateOnly?>("AdmissionDate")
+                        .HasColumnType("date")
+                        .HasColumnName("admission_date");
+
+                    b.Property<decimal?>("AppliedThreshold")
+                        .HasColumnType("numeric(5,4)")
+                        .HasColumnName("applied_threshold");
+
+                    b.Property<decimal?>("BenefitRate")
+                        .HasColumnType("numeric(5,2)")
+                        .HasColumnName("benefit_rate");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<string>("Department")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("department");
+
+                    b.Property<DateOnly?>("DischargeDate")
+                        .HasColumnType("date")
+                        .HasColumnName("discharge_date");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("document_id");
+
+                    b.Property<string>("FileUrl")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("file_url");
+
+                    b.Property<string>("FormCode")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("form_code");
+
+                    b.Property<string>("HospitalCode")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("hospital_code");
+
+                    b.Property<string>("HospitalName")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("hospital_name");
+
+                    b.Property<string>("InsuranceNumber")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("insurance_number");
+
+                    b.Property<decimal?>("InsurancePaidAmount")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("insurance_paid_amount");
+
+                    b.Property<bool?>("IsPassedThreshold")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_passed_threshold");
+
+                    b.Property<string>("OriginalFilename")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("original_filename");
+
+                    b.Property<decimal?>("OverallConfidence")
+                        .HasColumnType("numeric(5,4)")
+                        .HasColumnName("overall_confidence");
+
+                    b.Property<DateOnly?>("PatientDob")
+                        .HasColumnType("date")
+                        .HasColumnName("patient_dob");
+
+                    b.Property<string>("PatientGender")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("patient_gender");
+
+                    b.Property<string>("PatientIdCard")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("patient_id_card");
+
+                    b.Property<string>("PatientName")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("patient_name");
+
+                    b.Property<decimal?>("PatientPaidAmount")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("patient_paid_amount");
+
+                    b.Property<decimal?>("PatientSelfPayAmount")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("patient_self_pay_amount");
+
+                    b.Property<string>("StatementNumber")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("statement_number");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasDefaultValue("UPLOADED")
+                        .HasColumnName("status");
+
+                    b.Property<decimal?>("TotalEligibleAmount")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("total_eligible_amount");
+
+                    b.Property<decimal?>("TotalHospitalAmount")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("total_hospital_amount");
+
+                    b.Property<string>("TreatmentType")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("treatment_type");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<string>("ValidationErrors")
+                        .HasColumnType("text")
+                        .HasColumnName("validation_errors");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DocumentId")
+                        .IsUnique()
+                        .HasDatabaseName("idx_medical_statements_document_id");
+
+                    b.ToTable("medical_statements", (string)null);
+                });
+
+            modelBuilder.Entity("TaxKeepVN.Domain.Entities.MedicalStatementLine", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<string>("DeductionReason")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("deduction_reason");
+
+                    b.Property<string>("DeductionStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasDefaultValue("ELIGIBLE")
+                        .HasColumnName("deduction_status");
+
+                    b.Property<decimal>("EligibleAmount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("eligible_amount");
+
+                    b.Property<decimal>("InsurancePaid")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("insurance_paid");
+
+                    b.Property<bool>("IsEligibleDeduction")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_eligible_deduction");
+
+                    b.Property<string>("ItemName")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("item_name");
+
+                    b.Property<int>("LineOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("line_order");
+
+                    b.Property<Guid>("MedicalStatementId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("medical_statement_id");
+
+                    b.Property<decimal>("PatientCoPay")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("patient_copay");
+
+                    b.Property<decimal>("PatientSelfPay")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("patient_self_pay");
+
+                    b.Property<decimal>("Quantity")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("numeric(18,4)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("quantity");
+
+                    b.Property<string>("SectionCode")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("section_code");
+
+                    b.Property<string>("SectionName")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("section_name");
+
+                    b.Property<decimal>("TotalAmount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("total_amount");
+
+                    b.Property<string>("Unit")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("unit");
+
+                    b.Property<decimal>("UnitPrice")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("unit_price");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MedicalStatementId")
+                        .HasDatabaseName("idx_medical_statement_lines_statement_id");
+
+                    b.ToTable("medical_statement_lines", (string)null);
+                });
+
             modelBuilder.Entity("TaxKeepVN.Domain.Entities.RevokedToken", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2152,6 +3091,160 @@ namespace TaxKeepVN.Infrastructure.Migrations
                             IsActive = true,
                             Name = "Thủ tục Hoàn thuế TNCN nộp thừa & Giải trình cơ quan thuế"
                         });
+                });
+
+            modelBuilder.Entity("TaxKeepVN.Domain.Entities.SubscriptionPlan", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("BookingDiscountPercent")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("booking_discount_percent");
+
+                    b.Property<bool>("CanExportPdf")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("can_export_pdf");
+
+                    b.Property<bool>("CanExportZip")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("can_export_zip");
+
+                    b.Property<int>("ChatHistoryRetentionDays")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(30)
+                        .HasColumnName("chat_history_retention_days");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("text")
+                        .HasColumnName("description");
+
+                    b.Property<int>("DisplayOrder")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("display_order");
+
+                    b.Property<int>("FreeConsultationsPerYear")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("free_consultations_per_year");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<int>("MaxAiQuestionsPerMonth")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(20)
+                        .HasColumnName("max_ai_questions_per_month");
+
+                    b.Property<int>("MaxOcrScansPerMonth")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(5)
+                        .HasColumnName("max_ocr_scans_per_month");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
+
+                    b.Property<decimal>("PriceMonthly")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("price_monthly");
+
+                    b.Property<decimal>("PriceYearly")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("price_yearly");
+
+                    b.Property<string>("Slug")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("slug");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Slug")
+                        .IsUnique()
+                        .HasDatabaseName("uq_subscription_plans_slug");
+
+                    b.ToTable("subscription_plans", (string)null);
+                });
+
+            modelBuilder.Entity("TaxKeepVN.Domain.Entities.SubscriptionQuotaUsage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("AiQuestionsUsed")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("ai_questions_used");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<int>("OcrScansUsed")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("ocr_scans_used");
+
+                    b.Property<string>("PeriodMonth")
+                        .IsRequired()
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)")
+                        .HasColumnName("period_month");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "PeriodMonth")
+                        .IsUnique()
+                        .HasDatabaseName("uq_subscription_quota_usages_user_period");
+
+                    b.ToTable("subscription_quota_usages", (string)null);
                 });
 
             modelBuilder.Entity("TaxKeepVN.Domain.Entities.SystemConfig", b =>
@@ -2390,6 +3483,96 @@ namespace TaxKeepVN.Infrastructure.Migrations
                             ConfigValue = "100000",
                             CreatedAt = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             Description = "Mức tiền phạt Chuyên gia khi hủy lịch sát giờ hẹn (VNĐ)",
+                            IsActive = true,
+                            UpdatedAt = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
+                        },
+                        new
+                        {
+                            ConfigId = new Guid("44444444-0000-0000-0000-000000000020"),
+                            ConfigKey = "CHAT_MESSAGE_MAX_LENGTH",
+                            ConfigValue = "4000",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Description = "Số ký tự tối đa cho phép trong một tin nhắn chat tư vấn",
+                            IsActive = true,
+                            UpdatedAt = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
+                        },
+                        new
+                        {
+                            ConfigId = new Guid("44444444-0000-0000-0000-000000000021"),
+                            ConfigKey = "CHAT_ALLOWED_ATTACHMENT_TYPES",
+                            ConfigValue = "IMAGE,PDF,DOCUMENT",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Description = "Danh sách định dạng tệp đính kèm được phép trong chat tư vấn",
+                            IsActive = true,
+                            UpdatedAt = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
+                        },
+                        new
+                        {
+                            ConfigId = new Guid("44444444-0000-0000-0000-000000000022"),
+                            ConfigKey = "CHAT_MAX_ATTACHMENT_URL_LENGTH",
+                            ConfigValue = "1000",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Description = "Độ dài tối đa của URL tệp đính kèm trong chat tư vấn",
+                            IsActive = true,
+                            UpdatedAt = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
+                        },
+                        new
+                        {
+                            ConfigId = new Guid("44444444-0000-0000-0000-000000000023"),
+                            ConfigKey = "CHAT_HISTORY_DEFAULT_PAGE_SIZE",
+                            ConfigValue = "50",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Description = "Số lượng tin nhắn mặc định hiển thị trên một trang lịch sử chat",
+                            IsActive = true,
+                            UpdatedAt = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
+                        },
+                        new
+                        {
+                            ConfigId = new Guid("44444444-0000-0000-0000-000000000024"),
+                            ConfigKey = "CHAT_HISTORY_MAX_PAGE_SIZE",
+                            ConfigValue = "100",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Description = "Số lượng tin nhắn tối đa cho phép lấy trên một trang lịch sử chat",
+                            IsActive = true,
+                            UpdatedAt = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
+                        },
+                        new
+                        {
+                            ConfigId = new Guid("44444444-0000-0000-0000-000000000025"),
+                            ConfigKey = "CONSULTATION_ROOM_URL_BASE",
+                            ConfigValue = "https://meet.jit.si",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Description = "URL gốc của hệ thống phòng họp trực tuyến",
+                            IsActive = true,
+                            UpdatedAt = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
+                        },
+                        new
+                        {
+                            ConfigId = new Guid("44444444-0000-0000-0000-000000000026"),
+                            ConfigKey = "DEPENDENT_PARENT_MALE_MAX_AGE",
+                            ConfigValue = "62",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Description = "Tuổi tối đa áp dụng cam kết thu nhập cho cha (tuổi)",
+                            IsActive = true,
+                            UpdatedAt = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
+                        },
+                        new
+                        {
+                            ConfigId = new Guid("44444444-0000-0000-0000-000000000027"),
+                            ConfigKey = "DEPENDENT_PARENT_FEMALE_MAX_AGE",
+                            ConfigValue = "60",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Description = "Tuổi tối đa áp dụng cam kết thu nhập cho mẹ (tuổi)",
+                            IsActive = true,
+                            UpdatedAt = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
+                        },
+                        new
+                        {
+                            ConfigId = new Guid("44444444-0000-0000-0000-000000000028"),
+                            ConfigKey = "DEPENDENT_PARENT_MONTHLY_INCOME_LIMIT_VND",
+                            ConfigValue = "1000000",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Description = "Ngưỡng thu nhập tháng tối đa cần cam kết của cha/mẹ (VNĐ)",
                             IsActive = true,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                         });
@@ -2909,10 +4092,24 @@ namespace TaxKeepVN.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("email");
 
+                    b.Property<string>("EmailVerificationToken")
+                        .HasColumnType("text")
+                        .HasColumnName("email_verification_token");
+
+                    b.Property<DateTimeOffset?>("EmailVerificationTokenExpiry")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("email_verification_token_expiry");
+
                     b.Property<string>("FullName")
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("full_name");
+
+                    b.Property<bool>("IsEmailVerified")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_email_verified");
 
                     b.Property<bool>("IsVerified")
                         .ValueGeneratedOnAdd()
@@ -2924,6 +4121,14 @@ namespace TaxKeepVN.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("password_hash");
+
+                    b.Property<string>("PasswordResetToken")
+                        .HasColumnType("text")
+                        .HasColumnName("password_reset_token");
+
+                    b.Property<DateTimeOffset?>("PasswordResetTokenExpiry")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("password_reset_token_expiry");
 
                     b.Property<string>("PhoneNumber")
                         .HasColumnType("text")
@@ -2967,10 +4172,132 @@ namespace TaxKeepVN.Infrastructure.Migrations
                         .IsUnique()
                         .HasDatabaseName("idx_users_email");
 
+                    b.HasIndex("EmailVerificationToken")
+                        .HasDatabaseName("idx_users_email_verification_token");
+
+                    b.HasIndex("PasswordResetToken")
+                        .HasDatabaseName("idx_users_password_reset_token");
+
                     b.HasIndex("RoleId")
                         .HasDatabaseName("idx_users_role_id");
 
                     b.ToTable("users", (string)null);
+                });
+
+            modelBuilder.Entity("TaxKeepVN.Domain.Entities.UserSubscription", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("AmountPaid")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("amount_paid");
+
+                    b.Property<string>("BillingCycle")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("free")
+                        .HasColumnName("billing_cycle");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<string>("PaymentMethod")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("FREE")
+                        .HasColumnName("payment_method");
+
+                    b.Property<string>("PaymentReference")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("payment_reference");
+
+                    b.Property<string>("PaymentStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("free")
+                        .HasColumnName("payment_status");
+
+                    b.Property<Guid>("PlanId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("plan_id");
+
+                    b.Property<int>("SnapshotBookingDiscountPercent")
+                        .HasColumnType("integer")
+                        .HasColumnName("snapshot_booking_discount_percent");
+
+                    b.Property<bool>("SnapshotCanExportPdf")
+                        .HasColumnType("boolean")
+                        .HasColumnName("snapshot_can_export_pdf");
+
+                    b.Property<bool>("SnapshotCanExportZip")
+                        .HasColumnType("boolean")
+                        .HasColumnName("snapshot_can_export_zip");
+
+                    b.Property<int>("SnapshotChatHistoryRetentionDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("snapshot_chat_history_retention_days");
+
+                    b.Property<int>("SnapshotFreeConsultationsPerYear")
+                        .HasColumnType("integer")
+                        .HasColumnName("snapshot_free_consultations_per_year");
+
+                    b.Property<int>("SnapshotMaxAiQuestionsPerMonth")
+                        .HasColumnType("integer")
+                        .HasColumnName("snapshot_max_ai_questions_per_month");
+
+                    b.Property<int>("SnapshotMaxOcrScansPerMonth")
+                        .HasColumnType("integer")
+                        .HasColumnName("snapshot_max_ocr_scans_per_month");
+
+                    b.Property<DateTimeOffset>("StartsAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("starts_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("active")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpiresAt")
+                        .HasDatabaseName("idx_user_subscriptions_expires_at");
+
+                    b.HasIndex("PlanId");
+
+                    b.HasIndex("UserId", "Status")
+                        .HasDatabaseName("idx_user_subscriptions_user_status");
+
+                    b.ToTable("user_subscriptions", (string)null);
                 });
 
             modelBuilder.Entity("TaxKeepVN.Domain.Entities.UserWallet", b =>
@@ -3182,6 +4509,25 @@ namespace TaxKeepVN.Infrastructure.Migrations
                     b.ToTable("withdrawal_requests", (string)null);
                 });
 
+            modelBuilder.Entity("TaxKeepDomain.Entities.RolePermission", b =>
+                {
+                    b.HasOne("TaxKeepDomain.Entities.Permission", "Permission")
+                        .WithMany("RolePermissions")
+                        .HasForeignKey("PermissionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("TaxKeepVN.Domain.Entities.Role", "Role")
+                        .WithMany("RolePermissions")
+                        .HasForeignKey("RoleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Permission");
+
+                    b.Navigation("Role");
+                });
+
             modelBuilder.Entity("TaxKeepVN.Domain.Entities.Booking", b =>
                 {
                     b.HasOne("TaxKeepVN.Domain.Entities.ExpertSlot", "ExpertSlot")
@@ -3236,6 +4582,26 @@ namespace TaxKeepVN.Infrastructure.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("TaxKeepVN.Domain.Entities.ConsultationMessage", b =>
+                {
+                    b.HasOne("TaxKeepVN.Domain.Entities.Booking", "Booking")
+                        .WithMany()
+                        .HasForeignKey("BookingId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Booking");
+                });
+
+            modelBuilder.Entity("TaxKeepVN.Domain.Entities.Dependent", b =>
+                {
+                    b.HasOne("TaxKeepVN.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("TaxpayerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("TaxKeepVN.Domain.Entities.DependentDocument", b =>
                 {
                     b.HasOne("TaxKeepVN.Domain.Entities.Dependent", "Dependent")
@@ -3245,6 +4611,16 @@ namespace TaxKeepVN.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("Dependent");
+                });
+
+            modelBuilder.Entity("TaxKeepVN.Domain.Entities.DependentGroupCatalog", b =>
+                {
+                    b.HasOne("TaxKeepVN.Domain.Entities.DependentRelationshipCatalog", "Relationship")
+                        .WithMany("Groups")
+                        .HasForeignKey("RelationshipCode")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Relationship");
                 });
 
             modelBuilder.Entity("TaxKeepVN.Domain.Entities.Document", b =>
@@ -3432,6 +4808,39 @@ namespace TaxKeepVN.Infrastructure.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("TaxKeepVN.Domain.Entities.MedicalStatement", b =>
+                {
+                    b.HasOne("TaxKeepVN.Domain.Entities.Document", "Document")
+                        .WithOne("MedicalStatement")
+                        .HasForeignKey("TaxKeepVN.Domain.Entities.MedicalStatement", "DocumentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Document");
+                });
+
+            modelBuilder.Entity("TaxKeepVN.Domain.Entities.MedicalStatementLine", b =>
+                {
+                    b.HasOne("TaxKeepVN.Domain.Entities.MedicalStatement", "MedicalStatement")
+                        .WithMany("Lines")
+                        .HasForeignKey("MedicalStatementId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("MedicalStatement");
+                });
+
+            modelBuilder.Entity("TaxKeepVN.Domain.Entities.SubscriptionQuotaUsage", b =>
+                {
+                    b.HasOne("TaxKeepVN.Domain.Entities.User", "User")
+                        .WithMany("QuotaUsages")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("TaxKeepVN.Domain.Entities.TaxPeriod", b =>
                 {
                     b.HasOne("TaxKeepVN.Domain.Entities.User", "User")
@@ -3441,6 +4850,15 @@ namespace TaxKeepVN.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("TaxKeepVN.Domain.Entities.TaxSettlementDossier", b =>
+                {
+                    b.HasOne("TaxKeepVN.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("TaxpayerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("TaxKeepVN.Domain.Entities.TaxSettlementIncomeItem", b =>
@@ -3463,6 +4881,25 @@ namespace TaxKeepVN.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("Role");
+                });
+
+            modelBuilder.Entity("TaxKeepVN.Domain.Entities.UserSubscription", b =>
+                {
+                    b.HasOne("TaxKeepVN.Domain.Entities.SubscriptionPlan", "Plan")
+                        .WithMany("UserSubscriptions")
+                        .HasForeignKey("PlanId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("TaxKeepVN.Domain.Entities.User", "User")
+                        .WithMany("Subscriptions")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Plan");
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("TaxKeepVN.Domain.Entities.UserWallet", b =>
@@ -3506,6 +4943,11 @@ namespace TaxKeepVN.Infrastructure.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("TaxKeepDomain.Entities.Permission", b =>
+                {
+                    b.Navigation("RolePermissions");
+                });
+
             modelBuilder.Entity("TaxKeepVN.Domain.Entities.Booking", b =>
                 {
                     b.Navigation("EscrowTransaction");
@@ -3516,9 +4958,16 @@ namespace TaxKeepVN.Infrastructure.Migrations
                     b.Navigation("Documents");
                 });
 
+            modelBuilder.Entity("TaxKeepVN.Domain.Entities.DependentRelationshipCatalog", b =>
+                {
+                    b.Navigation("Groups");
+                });
+
             modelBuilder.Entity("TaxKeepVN.Domain.Entities.Document", b =>
                 {
                     b.Navigation("Items");
+
+                    b.Navigation("MedicalStatement");
                 });
 
             modelBuilder.Entity("TaxKeepVN.Domain.Entities.ExpertApplication", b =>
@@ -3544,8 +4993,15 @@ namespace TaxKeepVN.Infrastructure.Migrations
                     b.Navigation("Bookings");
                 });
 
+            modelBuilder.Entity("TaxKeepVN.Domain.Entities.MedicalStatement", b =>
+                {
+                    b.Navigation("Lines");
+                });
+
             modelBuilder.Entity("TaxKeepVN.Domain.Entities.Role", b =>
                 {
+                    b.Navigation("RolePermissions");
+
                     b.Navigation("Users");
                 });
 
@@ -3554,6 +5010,11 @@ namespace TaxKeepVN.Infrastructure.Migrations
                     b.Navigation("ApplicationSpecializations");
 
                     b.Navigation("Bookings");
+                });
+
+            modelBuilder.Entity("TaxKeepVN.Domain.Entities.SubscriptionPlan", b =>
+                {
+                    b.Navigation("UserSubscriptions");
                 });
 
             modelBuilder.Entity("TaxKeepVN.Domain.Entities.TaxDocumentType", b =>
@@ -3580,6 +5041,10 @@ namespace TaxKeepVN.Infrastructure.Migrations
                     b.Navigation("ExpertProfile");
 
                     b.Navigation("ExpertReviews");
+
+                    b.Navigation("QuotaUsages");
+
+                    b.Navigation("Subscriptions");
 
                     b.Navigation("TaxPeriods");
                 });

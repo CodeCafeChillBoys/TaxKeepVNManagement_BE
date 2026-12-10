@@ -6,6 +6,7 @@ using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
 using TaxKeepVN.Application.DTOs.OcrAI;
 using TaxKeepVN.Application.Helpers;
+using TaxKeepVN.Application.Service.Interfaces;
 using TaxKeepVN.Domain.Entities;
 using TaxKeepVN.Domain.Enums;
 using TaxKeepVN.Domain.IRepositories;
@@ -18,6 +19,7 @@ namespace TaxKeepVNManagementSystem.BackgroundJobs
         private readonly IConfiguration _config;
         private readonly IHubContext<TaxAIHub> _hubContext;
         private readonly IMemoryCache _cache;
+        private readonly IRedisCacheService? _redisCache;
         private readonly IServiceScopeFactory _scopeFactory;
         private readonly ILogger<CertificateOcrConsumerBackgroundService> _logger;
         private const string ResponseQueueName = "certificate.ocr.ai.response.queue";
@@ -27,13 +29,15 @@ namespace TaxKeepVNManagementSystem.BackgroundJobs
             IHubContext<TaxAIHub> hubContext,
             IMemoryCache cache,
             IServiceScopeFactory scopeFactory,
-            ILogger<CertificateOcrConsumerBackgroundService> logger)
+            ILogger<CertificateOcrConsumerBackgroundService> logger,
+            IRedisCacheService? redisCache = null)
         {
             _config = config;
             _hubContext = hubContext;
             _cache = cache;
             _scopeFactory = scopeFactory;
             _logger = logger;
+            _redisCache = redisCache;
         }
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -81,8 +85,12 @@ namespace TaxKeepVNManagementSystem.BackgroundJobs
 
                             if (response != null)
                             {
-                                // 1. Lưu kết quả vào Cache trong 30 phút để FE polling nếu không dùng SignalR
+                                // 1. Lưu kết quả vào Cache và Redis trong 30 phút để FE polling nếu không dùng SignalR
                                 _cache.Set($"cert_ocr_task_{response.TaskId}", response, TimeSpan.FromMinutes(30));
+                                if (_redisCache != null)
+                                {
+                                    await _redisCache.SetAsync($"taxkeep:cert_ocr_task:{response.TaskId}", response, TimeSpan.FromMinutes(30));
+                                }
 
                                 // 2. Tự động đối chiếu chéo (Cross-Verification) với tài khoản User và Hồ sơ chuyên gia
                                 if (response.UserId.HasValue || response.CertificateId.HasValue || response.ApplicationId.HasValue)
@@ -197,18 +205,80 @@ namespace TaxKeepVNManagementSystem.BackgroundJobs
                     isCitizenMatch = string.Equals(user.CitizenId.Trim(), data.CitizenId.Trim(), StringComparison.OrdinalIgnoreCase);
                 }
 
+                var isThresholdPassed = !data.IsPassedThreshold.HasValue || data.IsPassedThreshold.Value;
+
+                // 4. Kiểm tra thời hạn hiệu lực của chứng chỉ (ExpiryDate)
+                var today = DateOnly.FromDateTime(DateTime.UtcNow);
+                DateOnly? effectiveExpiryDate = null;
+                if (!string.IsNullOrWhiteSpace(data.ExpiryDate) && DateOnly.TryParse(data.ExpiryDate.Trim(), out var parsedAiExpiry))
+                {
+                    effectiveExpiryDate = parsedAiExpiry;
+                    targetCert.ExpiryDate = parsedAiExpiry;
+                    targetCert.HasExpiry = true;
+                }
+                else if (targetCert.ExpiryDate.HasValue)
+                {
+                    effectiveExpiryDate = targetCert.ExpiryDate.Value;
+                }
+
+                var isHasExpiry = data.HasExpiry || targetCert.HasExpiry || effectiveExpiryDate.HasValue;
+                if (data.HasExpiry == false && string.IsNullOrWhiteSpace(data.ExpiryDate) && !string.IsNullOrWhiteSpace(data.CertificateName))
+                {
+                    // AI xác nhận là chứng chỉ vô thời hạn / vĩnh viễn
+                    isHasExpiry = false;
+                    targetCert.HasExpiry = false;
+                    targetCert.ExpiryDate = null;
+                    effectiveExpiryDate = null;
+                }
+
+                var isExpired = isHasExpiry && effectiveExpiryDate.HasValue && effectiveExpiryDate.Value <= today;
+
+                // Cập nhật bổ sung thông tin bóc tách từ AI vào chứng chỉ nếu trước đó chưa có
+                if (!string.IsNullOrWhiteSpace(data.CertificateName) && string.IsNullOrWhiteSpace(targetCert.CertificateName))
+                {
+                    targetCert.CertificateName = data.CertificateName.Trim();
+                }
+                if (!string.IsNullOrWhiteSpace(data.CertificateNumber) && string.IsNullOrWhiteSpace(targetCert.CertificateNumber))
+                {
+                    targetCert.CertificateNumber = data.CertificateNumber.Trim();
+                }
+                if (!string.IsNullOrWhiteSpace(data.IssuingAuthority) && string.IsNullOrWhiteSpace(targetCert.IssuingAuthority))
+                {
+                    targetCert.IssuingAuthority = data.IssuingAuthority.Trim();
+                }
+                if (!string.IsNullOrWhiteSpace(data.IssueDate) && DateOnly.TryParse(data.IssueDate.Trim(), out var parsedIssueDate) && targetCert.IssueDate == default)
+                {
+                    targetCert.IssueDate = parsedIssueDate;
+                }
+
                 _logger.LogInformation(
-                    "Kết quả đối soát chứng chỉ {CertId} (TaskId: {TaskId}): NameMatch={NameMatch}, CitizenMatch={CitizenMatch}, DetectedType={Type}, IsValidType={IsValidType}",
-                    targetCert.Id, response.TaskId, isNameMatch, isCitizenMatch, data.DetectedType, data.IsValidType
+                    "Kết quả đối soát chứng chỉ {CertId} (TaskId: {TaskId}): NameMatch={NameMatch}, CitizenMatch={CitizenMatch}, DetectedType={Type}, IsValidType={IsValidType}, ThresholdPassed={ThresholdPassed}, HasExpiry={HasExpiry}, ExpiryDate={ExpiryDate}, IsExpired={IsExpired}",
+                    targetCert.Id, response.TaskId, isNameMatch, isCitizenMatch, data.DetectedType, data.IsValidType, isThresholdPassed, isHasExpiry, effectiveExpiryDate, isExpired
                 );
 
-                if (isNameMatch && isCitizenMatch && data.IsValidType)
+                if (isNameMatch && isCitizenMatch && data.IsValidType && isThresholdPassed && !isExpired)
                 {
                     targetCert.VerificationStatus = CertificateVerificationStatus.Verified;
                     targetCert.VerificationSource = "AI_OCR_GEMINI_RABBITMQ";
+                    var expiryNote = targetCert.HasExpiry && targetCert.ExpiryDate.HasValue
+                        ? $", Hạn dùng: {targetCert.ExpiryDate.Value:dd/MM/yyyy}"
+                        : ", Giá trị: Vĩnh viễn";
                     targetCert.VerificationNote = $"AI tự động xác thực thành công. Khớp Họ tên ('{data.FullName}')" +
                                                   (!string.IsNullOrWhiteSpace(data.CitizenId) ? $" & Số CCCD ('{data.CitizenId}')" : "") +
-                                                  $". Loại: {data.DetectedType}. Độ tin cậy: {data.OverallConfidence:P0}.";
+                                                  $". Loại: {data.DetectedType}{expiryNote}. Độ tin cậy: {data.OverallConfidence:P0}.";
+                }
+                else if (isExpired)
+                {
+                    targetCert.VerificationStatus = CertificateVerificationStatus.Expired;
+                    targetCert.VerificationSource = "AI_OCR_GEMINI_RABBITMQ";
+                    targetCert.VerificationNote = $"AI từ chối: Chứng chỉ đã hết hạn hiệu lực vào ngày {effectiveExpiryDate!.Value:dd/MM/yyyy}.";
+                }
+                else if (!isThresholdPassed)
+                {
+                    var threshText = data.AppliedThreshold.HasValue ? $"{data.AppliedThreshold.Value:P0}" : "yêu cầu";
+                    targetCert.VerificationStatus = CertificateVerificationStatus.Rejected;
+                    targetCert.VerificationSource = "AI_OCR_GEMINI_RABBITMQ";
+                    targetCert.VerificationNote = $"AI từ chối: Độ tin cậy trích xuất ({data.OverallConfidence:P0}) không đạt ngưỡng {threshText}. Hình ảnh có thể bị mờ hoặc không đạt chất lượng.";
                 }
                 else if (!isNameMatch)
                 {

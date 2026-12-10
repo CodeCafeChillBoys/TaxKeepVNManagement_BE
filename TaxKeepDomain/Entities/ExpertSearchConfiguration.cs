@@ -37,6 +37,9 @@ namespace TaxKeepVN.Domain.Entities
         /// <summary>Danh sách các option sắp xếp cho phép hiển thị trên dropdown giao diện (Dạng JSON)</summary>
         public string? AllowedSortOptions { get; set; } = "[\"Recommended\",\"RatingDesc\",\"CompletedSessionsDesc\",\"FeeAsc\",\"FeeDesc\",\"ExperienceDesc\"]";
 
+        /// <summary>Số lượng chuyên gia hiển thị ở mục đề xuất / nổi bật trang chủ (mặc định = 6)</summary>
+        public int TopFeaturedExpertsLimit { get; set; } = 6;
+
         public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
     }
 }

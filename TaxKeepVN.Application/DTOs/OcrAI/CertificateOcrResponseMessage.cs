@@ -1,8 +1,9 @@
-using System;
+﻿using System;
 using System.Text.Json.Serialization;
 
 namespace TaxKeepVN.Application.DTOs.OcrAI
 {
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
     public class CertificateOcrResponseMessage
     {
         [JsonPropertyName("taskId")]
@@ -25,6 +26,15 @@ namespace TaxKeepVN.Application.DTOs.OcrAI
 
         [JsonPropertyName("message")]
         public string Message { get; set; } = string.Empty;
+
+        [JsonPropertyName("overallConfidence")]
+        public double? OverallConfidence { get; set; }
+
+        [JsonPropertyName("appliedThreshold")]
+        public double? AppliedThreshold { get; set; }
+
+        [JsonPropertyName("isPassedThreshold")]
+        public bool? IsPassedThreshold { get; set; }
 
         [JsonPropertyName("data")]
         public CertificateExtractedDataDto? Data { get; set; }

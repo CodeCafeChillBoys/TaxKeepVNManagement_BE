@@ -9,6 +9,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.IdentityModel.Tokens;
+using StackExchange.Redis;
 using TaxKeepVN.Application.Service.Implementations;
 using TaxKeepVN.Application.Service.Interfaces;
 using TaxKeepVN.Application.Validators;
@@ -67,6 +68,9 @@ builder.Services.AddSwaggerGen(c =>
 {
     c.SwaggerDoc("v1", new() { Title = "TaxKeepVN API", Version = "v1" });
 
+    // Tránh xung đột SchemaId giữa các DTO trùng tên ở các namespace khác nhau
+    c.CustomSchemaIds(type => type.FullName?.Replace("+", ".") ?? type.Name);
+
     // Chỉ hiển thị chú thích cho các endpoint có khai báo [EndpointSummary] (như TaxSettlement)
     c.OperationFilter<EndpointSummaryOperationFilter>();
 
@@ -116,6 +120,7 @@ builder.Services.AddScoped<IDependentDocumentService, DependentDocumentService>(
 builder.Services.AddScoped<IDependentReminderService, DependentReminderService>();
 builder.Services.AddScoped<INotificationService, NotificationService>();
 builder.Services.AddScoped<IIncomeSourceService, IncomeSourceService>();
+builder.Services.AddScoped<IEmailService, EmailService>();
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IJwtTokenService, JwtTokenService>();
 builder.Services.AddScoped<IPasswordHasher, BcryptPasswordHasher>();
@@ -126,6 +131,7 @@ builder.Services.AddScoped<IIncomeService, IncomeService>();
 builder.Services.AddScoped<ITaxAIProducerService, TaxAIProducerService>();
 builder.Services.AddScoped<IDocumentOcrProducerService, DocumentOcrProducerService>();
 builder.Services.AddScoped<IDependentRuleService, DependentRuleService>();
+builder.Services.AddScoped<IDependentCatalogService, DependentCatalogService>();
 // Services từ feature/CalculateTaxFinalization
 builder.Services.AddScoped<ISystemConfigService, SystemConfigService>();
 builder.Services.AddScoped<ITaxSettlementService, TaxSettlementService>();
@@ -136,11 +142,14 @@ builder.Services.AddScoped<ITaxSettlementPackageService, TaxSettlementPackageSer
 // Services từ feature/implementation-upload-document-ai-extraction
 builder.Services.AddScoped<ITaxPeriodService, TaxPeriodService>();
 builder.Services.AddScoped<ITaxDocumentTypeService, TaxDocumentTypeService>();
+builder.Services.AddScoped<IMedicalEligibleCategoryService, MedicalEligibleCategoryService>();
 builder.Services.AddScoped<ITaxAiConfigService, TaxAiConfigService>();
 builder.Services.AddScoped<IUrlRuleService, UrlRuleService>();
 builder.Services.AddScoped<IOcrAIProducerService, OcrAIProducerService>();
 builder.Services.AddScoped<ICertificateOcrProducerService, CertificateOcrProducerService>();
 builder.Services.AddScoped<ITaxChatService, TaxChatService>();
+builder.Services.AddScoped<IAiKeyService, AiKeyService>();
+builder.Services.AddScoped<IPromptTemplateService, PromptTemplateService>();
 
 builder.Services.AddScoped<ISpecializationService, SpecializationService>();
 builder.Services.AddScoped<IExpertApplicationService, ExpertApplicationService>();
@@ -151,16 +160,81 @@ builder.Services.AddScoped<IExpertSearchService, ExpertSearchService>();
 builder.Services.AddScoped<IBookingService, BookingService>();
 builder.Services.AddScoped<IReviewService, ReviewService>();
 builder.Services.AddScoped<IPaymentEscrowService, PaymentEscrowService>();
+builder.Services.AddScoped<ISubscriptionPlanService, SubscriptionPlanService>();
+builder.Services.AddScoped<IUserSubscriptionService, UserSubscriptionService>();
+builder.Services.AddScoped<ISubscriptionQuotaService, SubscriptionQuotaService>();
+builder.Services.AddScoped<IAdminSubscriptionService, AdminSubscriptionService>();
+builder.Services.AddScoped<IAdminDashboardService, AdminDashboardService>();
 builder.Services.AddScoped<IConsultationRealtimeNotifier, TaxKeepVNManagementSystem.Services.ConsultationRealtimeNotifier>();
 builder.Services.AddScoped<IConsultationService, ConsultationService>();
+builder.Services.AddScoped<IConsultationChatService, ConsultationChatService>();
 builder.Services.AddScoped<IExpertSlotService, ExpertSlotService>();
 builder.Services.AddScoped<IDisbursementDisputeService, DisbursementDisputeService>();
+builder.Services.AddScoped<IPermissionService, PermissionService>();
+builder.Services.AddScoped<IRolePermissionService, RolePermissionService>();
+builder.Services.AddScoped<IPermissionCacheService, RedisPermissionCacheService>();
+builder.Services.AddSingleton<IRedisCacheService, RedisCacheService>();
 
+// ── Upstash Redis Cache ─────────────────────────────────────────────────────
+var redisConfig = builder.Configuration.GetSection("Redis");
+var redisEnabled = Environment.GetEnvironmentVariable("REDIS_ENABLED") != null
+    ? bool.TryParse(Environment.GetEnvironmentVariable("REDIS_ENABLED"), out var envRedisBool) && envRedisBool
+    : redisConfig.GetValue<bool>("Enabled", true);
+
+var redisConnStr = Environment.GetEnvironmentVariable("REDIS_URL") 
+                ?? redisConfig["ConnectionString"]
+                ?? redisConfig["Url"];
+
+if (redisEnabled && !string.IsNullOrWhiteSpace(redisConnStr))
+{
+    try
+    {
+        ConfigurationOptions redisOptions;
+        if (redisConnStr.StartsWith("rediss://", StringComparison.OrdinalIgnoreCase) ||
+            redisConnStr.StartsWith("redis://", StringComparison.OrdinalIgnoreCase))
+        {
+            var uri = new Uri(redisConnStr);
+            var userInfo = uri.UserInfo.Split(':');
+            var password = userInfo.Length > 1 ? userInfo[1] : userInfo[0];
+
+            redisOptions = new ConfigurationOptions
+            {
+                EndPoints = { { uri.Host, uri.Port > 0 ? uri.Port : 6379 } },
+                Password = password,
+                Ssl = uri.Scheme.Equals("rediss", StringComparison.OrdinalIgnoreCase),
+                AbortOnConnectFail = false,
+                ConnectTimeout = 5000,
+                SyncTimeout = 5000
+            };
+        }
+        else
+        {
+            redisOptions = ConfigurationOptions.Parse(redisConnStr);
+            redisOptions.AbortOnConnectFail = false;
+        }
+
+        var multiplexer = ConnectionMultiplexer.Connect(redisOptions);
+        builder.Services.AddSingleton<IConnectionMultiplexer>(multiplexer);
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine($"[Redis Warning] Không thể kết nối Upstash Redis: {ex.Message}. Ứng dụng sẽ tự động fallback sang In-Memory Cache.");
+    }
+}
 // ── HTTP Clients ────────────────────────────────────────────────────────────
 builder.Services.AddHttpClient("TaxAIService", client =>
 {
     var baseUrl = builder.Configuration["Services:TaxAIService:BaseUrl"] ?? "http://localhost:8000";
     client.BaseAddress = new Uri(baseUrl);
+    client.Timeout = TimeSpan.FromMinutes(5);
+
+    var internalToken = builder.Configuration["Services:TaxAIService:InternalToken"]
+        ?? builder.Configuration["INTERNAL_API_SECRET"];
+    if (!string.IsNullOrWhiteSpace(internalToken))
+    {
+        client.DefaultRequestHeaders.Remove("X-Internal-Token");
+        client.DefaultRequestHeaders.Add("X-Internal-Token", internalToken.Trim());
+    }
 });
 
 // ── SignalR Real-Time ────────────────────────────────────────────────────────
@@ -226,6 +300,7 @@ builder.Services.AddHostedService<TaxKeepVNManagementSystem.BackgroundJobs.Booki
 builder.Services.AddHostedService<TaxKeepVNManagementSystem.BackgroundJobs.ConsultationNoShowBackgroundService>();
 builder.Services.AddHostedService<TaxKeepVNManagementSystem.BackgroundJobs.ConsultationMeetingReminderJob>();
 builder.Services.AddHostedService<TaxKeepVNManagementSystem.BackgroundJobs.EscrowCooldownDisbursementBackgroundService>();
+builder.Services.AddHostedService<TaxKeepVNManagementSystem.BackgroundJobs.SubscriptionExpirationAndResetJob>();
 
 // ── QuestPDF Community License Configuration (WBS 3.6.T7) ───────────────────
 QuestPDF.Settings.License = LicenseType.Community;
@@ -259,6 +334,85 @@ app.UseAuthorization();
 app.MapControllers();
 app.MapHub<TaxAIHub>("/hubs/tax-ai");
 app.MapHub<TaxKeepVNManagementSystem.Hubs.ConsultationHub>("/hubs/consultation");
+
+// ── Startup Cache Warmup: Nạp dữ liệu các tính năng vào Redis Cache ───────────
+using (var scope = app.Services.CreateScope())
+{
+    try
+    {
+        var cacheService = scope.ServiceProvider.GetService<IPermissionCacheService>();
+        var dbContext = scope.ServiceProvider.GetRequiredService<TaxKeepDbContext>();
+        if (cacheService != null)
+        {
+            var roleIds = await dbContext.Roles.Select(r => r.Id).ToListAsync();
+            foreach (var roleId in roleIds)
+            {
+                await cacheService.WarmupRolePermissionsAsync(roleId);
+            }
+            Console.WriteLine($"[Redis Info] Đã nạp thành công cache phân quyền cho {roleIds.Count} vai trò vào Redis Cache.");
+        }
+
+        // 1. Warmup danh sách gói dịch vụ Subscription
+        var planService = scope.ServiceProvider.GetService<ISubscriptionPlanService>();
+        if (planService != null)
+        {
+            var plans = await planService.GetAllActivePlansAsync();
+            Console.WriteLine($"[Redis Info] Đã nạp thành công {plans.Count} gói dịch vụ vào Redis Cache.");
+        }
+
+        // 2. Warmup danh mục chuyên môn Specializations
+        var specService = scope.ServiceProvider.GetService<ISpecializationService>();
+        if (specService != null)
+        {
+            var specs = await specService.GetAllAsync();
+            Console.WriteLine($"[Redis Info] Đã nạp thành công danh mục chuyên môn vào Redis Cache.");
+        }
+
+        // 3. Warmup danh mục nhóm người phụ thuộc
+        var depRuleService = scope.ServiceProvider.GetService<IDependentRuleService>();
+        if (depRuleService != null)
+        {
+            var groups = await depRuleService.GetActiveGroupsAsync();
+            Console.WriteLine($"[Redis Info] Đã nạp thành công danh mục nhóm người phụ thuộc vào Redis Cache.");
+        }
+
+        // 4. Warmup cấu hình khung phí tư vấn
+        var feeService = scope.ServiceProvider.GetService<IConsultationFeeConfigService>();
+        if (feeService != null)
+        {
+            await feeService.GetAllAsync();
+            Console.WriteLine($"[Redis Info] Đã nạp thành công cấu hình khung phí tư vấn vào Redis Cache.");
+        }
+
+        // 5. Warmup cấu hình chứng chỉ chuyên gia
+        var certConfigService = scope.ServiceProvider.GetService<IExpertCertificateConfigService>();
+        if (certConfigService != null)
+        {
+            await certConfigService.GetAllAsync();
+            Console.WriteLine($"[Redis Info] Đã nạp thành công cấu hình loại chứng chỉ vào Redis Cache.");
+        }
+
+        // 6. Warmup danh mục loại chứng từ thuế
+        var docTypeService = scope.ServiceProvider.GetService<ITaxDocumentTypeService>();
+        if (docTypeService != null)
+        {
+            await docTypeService.GetAllAsync();
+            Console.WriteLine($"[Redis Info] Đã nạp thành công danh mục loại chứng từ thuế vào Redis Cache.");
+        }
+
+        // 7. Warmup cấu hình tìm kiếm chuyên gia
+        var expertSearchConfigService = scope.ServiceProvider.GetService<IExpertSearchConfigService>();
+        if (expertSearchConfigService != null)
+        {
+            await expertSearchConfigService.GetConfigAsync();
+            Console.WriteLine($"[Redis Info] Đã nạp thành công cấu hình tìm kiếm chuyên gia vào Redis Cache.");
+        }
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine($"[Redis Warning] Không thể nạp trước dữ liệu vào Redis lúc khởi động: {ex.Message}");
+    }
+}
 
 app.Run();
 

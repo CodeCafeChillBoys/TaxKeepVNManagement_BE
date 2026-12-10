@@ -2,6 +2,7 @@ using System;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Logging;
+using TaxKeepVN.Application.DTOs.Consultations;
 using TaxKeepVN.Application.Service.Interfaces;
 using TaxKeepVNManagementSystem.Hubs;
 
@@ -104,6 +105,60 @@ namespace TaxKeepVNManagementSystem.Services
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Lỗi khi gửi SignalR cảnh báo đếm ngược {BookingId}", bookingId);
+            }
+        }
+
+        public async Task NotifyChatMessageReceivedAsync(Guid bookingId, ConsultationMessageDto message)
+        {
+            try
+            {
+                await _hubContext.Clients.Group($"Booking_{bookingId}").SendAsync("ReceiveChatMessage", message);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Lỗi khi gửi SignalR tin nhắn chat mới {BookingId}", bookingId);
+            }
+        }
+
+        public async Task NotifyTypingAsync(Guid bookingId, Guid userId, string role, bool isTyping)
+        {
+            try
+            {
+                await _hubContext.Clients.Group($"Booking_{bookingId}").SendAsync("UserTyping", new
+                {
+                    BookingId = bookingId,
+                    UserId = userId,
+                    Role = role,
+                    IsTyping = isTyping,
+                    Timestamp = DateTimeOffset.UtcNow
+                });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Lỗi khi gửi SignalR trạng thái typing {BookingId}", bookingId);
+            }
+        }
+
+        public async Task NotifyMessagesReadAsync(Guid bookingId, Guid readerId, System.Collections.Generic.List<Guid> messageIds, DateTimeOffset readAt)
+        {
+            try
+            {
+                var payload = new
+                {
+                    BookingId = bookingId,
+                    ReaderId = readerId,
+                    MessageIds = messageIds,
+                    ReadAt = readAt
+                };
+
+                // Phát sự kiện MessagesRead
+                await _hubContext.Clients.Group($"Booking_{bookingId}").SendAsync("MessagesRead", payload);
+                // Đồng thời phát ReceiveMessagesRead để tương thích mọi naming convention của Mobile
+                await _hubContext.Clients.Group($"Booking_{bookingId}").SendAsync("ReceiveMessagesRead", payload);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Lỗi khi gửi SignalR thông báo đã xem {BookingId}", bookingId);
             }
         }
     }

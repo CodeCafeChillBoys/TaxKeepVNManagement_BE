@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.ComponentModel.DataAnnotations;
 
 namespace TaxKeepVN.Application.DTOs.PlatformPolicy
@@ -6,15 +6,10 @@ namespace TaxKeepVN.Application.DTOs.PlatformPolicy
     /// <summary>
     /// Thông tin chính sách vận hành sàn tư vấn và quy chế Escrow hiện hành
     /// </summary>
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
     public class PlatformPolicyResponseDto
     {
         public int Id { get; set; }
-
-        /// <summary>Phí tư vấn sàn tối thiểu chung của hệ thống (VNĐ)</summary>
-        public decimal ExpertMinFeeVnd { get; set; }
-
-        /// <summary>Phí tư vấn trần tối đa chung của hệ thống (VNĐ)</summary>
-        public decimal ExpertMaxFeeVnd { get; set; }
 
         /// <summary>Thời gian tạm giữ slot chờ thanh toán (Phút)</summary>
         public int BookingSlotHoldMinutes { get; set; }
@@ -67,6 +62,24 @@ namespace TaxKeepVN.Application.DTOs.PlatformPolicy
         /// <summary>Thời hạn chuyên gia phải phản hồi khiếu nại (Giờ)</summary>
         public int DisputeExpertReplyHours { get; set; }
 
+        /// <summary>Số ký tự tối đa cho phép trong một tin nhắn chat tư vấn (ký tự)</summary>
+        public int ChatMessageMaxLength { get; set; }
+
+        /// <summary>Danh sách định dạng tệp đính kèm được phép trong chat (cách nhau bởi dấu phẩy)</summary>
+        public string ChatAllowedAttachmentTypes { get; set; } = string.Empty;
+
+        /// <summary>Độ dài tối đa của URL tệp đính kèm (ký tự)</summary>
+        public int ChatMaxAttachmentUrlLength { get; set; }
+
+        /// <summary>Số lượng tin nhắn mặc định hiển thị trên một trang lịch sử chat</summary>
+        public int ChatHistoryDefaultPageSize { get; set; }
+
+        /// <summary>Số lượng tin nhắn tối đa cho phép lấy trên một trang lịch sử chat</summary>
+        public int ChatHistoryMaxPageSize { get; set; }
+
+        /// <summary>URL gốc của hệ thống phòng họp trực tuyến</summary>
+        public string ChatRoomUrlBase { get; set; } = string.Empty;
+
         public bool IsActive { get; set; }
 
         public DateTimeOffset UpdatedAt { get; set; }
@@ -75,16 +88,9 @@ namespace TaxKeepVN.Application.DTOs.PlatformPolicy
     /// <summary>
     /// Yêu cầu cập nhật các tham số vận hành sàn tư vấn và Escrow
     /// </summary>
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
     public class UpdatePlatformPolicyRequest
     {
-        /// <summary>Phí tư vấn sàn tối thiểu chung của hệ thống (VNĐ)</summary>
-        [Range(0, 100000000, ErrorMessage = "Phí tư vấn sàn tối thiểu phải >= 0")]
-        public decimal? ExpertMinFeeVnd { get; set; }
-
-        /// <summary>Phí tư vấn trần tối đa chung của hệ thống (VNĐ)</summary>
-        [Range(0, 1000000000, ErrorMessage = "Phí tư vấn trần tối đa phải >= 0")]
-        public decimal? ExpertMaxFeeVnd { get; set; }
-
         /// <summary>Thời gian tạm giữ slot chờ thanh toán (Phút)</summary>
         [Range(1, 1440, ErrorMessage = "Thời gian giữ slot phải từ 1 đến 1440 phút")]
         public int? BookingSlotHoldMinutes { get; set; }
@@ -102,7 +108,7 @@ namespace TaxKeepVN.Application.DTOs.PlatformPolicy
         public decimal? PlatformCommissionRatePercent { get; set; }
 
         /// <summary>Thời gian mở phòng trước giờ hẹn (Phút)</summary>
-        [Range(0, 120, ErrorMessage = "Thời gian mở phòng trước giờ hẹn phải từ 0 đến 120 phút")]
+        [Range(0, int.MaxValue, ErrorMessage = "Thời gian mở phòng trước giờ hẹn phải >= 0 phút")]
         public int? SessionOpenBeforeMinutes { get; set; }
 
         /// <summary>Ngưỡng thời gian xác định vắng mặt No-Show (Phút)</summary>
@@ -152,5 +158,27 @@ namespace TaxKeepVN.Application.DTOs.PlatformPolicy
         /// <summary>Thời hạn chuyên gia phải phản hồi khiếu nại (Giờ)</summary>
         [Range(1, 720, ErrorMessage = "Thời hạn phản hồi khiếu nại phải từ 1 đến 720 giờ")]
         public int? DisputeExpertReplyHours { get; set; }
+
+        /// <summary>Số ký tự tối đa cho phép trong một tin nhắn chat tư vấn (ký tự)</summary>
+        [Range(10, 20000, ErrorMessage = "Độ dài tin nhắn tối đa phải từ 10 đến 20,000 ký tự")]
+        public int? ChatMessageMaxLength { get; set; }
+
+        /// <summary>Danh sách định dạng tệp đính kèm được phép trong chat (cách nhau bởi dấu phẩy, ví dụ: IMAGE,PDF,DOCUMENT)</summary>
+        public string? ChatAllowedAttachmentTypes { get; set; }
+
+        /// <summary>Độ dài tối đa của URL tệp đính kèm (ký tự)</summary>
+        [Range(10, 4000, ErrorMessage = "Độ dài URL đính kèm phải từ 10 đến 4000 ký tự")]
+        public int? ChatMaxAttachmentUrlLength { get; set; }
+
+        /// <summary>Số lượng tin nhắn mặc định hiển thị trên một trang lịch sử chat</summary>
+        [Range(1, 100, ErrorMessage = "Kích thước trang mặc định phải từ 1 đến 100")]
+        public int? ChatHistoryDefaultPageSize { get; set; }
+
+        /// <summary>Số lượng tin nhắn tối đa cho phép lấy trên một trang lịch sử chat</summary>
+        [Range(1, 500, ErrorMessage = "Kích thước trang tối đa phải từ 1 đến 500")]
+        public int? ChatHistoryMaxPageSize { get; set; }
+
+        /// <summary>URL gốc của hệ thống phòng họp trực tuyến</summary>
+        public string? ChatRoomUrlBase { get; set; }
     }
 }

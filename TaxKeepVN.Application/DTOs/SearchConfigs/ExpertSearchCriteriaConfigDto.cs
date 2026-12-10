@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using TaxKeepVN.Domain.Enums;
 
 namespace TaxKeepVN.Application.DTOs.SearchConfigs
@@ -6,6 +6,7 @@ namespace TaxKeepVN.Application.DTOs.SearchConfigs
     /// <summary>
     /// Bộ tiêu chí tìm kiếm & sắp xếp chuyên gia do Admin cấu hình
     /// </summary>
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
     public class ExpertSearchCriteriaConfigDto
     {
         /// <summary>
@@ -34,6 +35,11 @@ namespace TaxKeepVN.Application.DTOs.SearchConfigs
         public RankingWeightsConfig RankingWeights { get; set; } = new();
 
         /// <summary>
+        /// Số lượng chuyên gia hiển thị ở mục đề xuất / nổi bật trang chủ (mặc định: 6)
+        /// </summary>
+        public int TopFeaturedExpertsLimit { get; set; } = 6;
+
+        /// <summary>
         /// Danh sách các tiêu chí sắp xếp được phép hiển thị trên dropdown cho người dùng chọn
         /// </summary>
         public List<ExpertSortBy> AllowedSortOptions { get; set; } = new()
@@ -46,6 +52,7 @@ namespace TaxKeepVN.Application.DTOs.SearchConfigs
             ExpertSortBy.ExperienceDesc
         };
     }
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
 
     public class SearchableFieldsConfig
     {
@@ -56,6 +63,7 @@ namespace TaxKeepVN.Application.DTOs.SearchConfigs
         public bool SearchInSpecializations { get; set; } = true;  // Tên lĩnh vực chuyên môn
         public bool SearchInCertificates { get; set; } = true;     // Tên chứng chỉ hành nghề
     }
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
 
     public class RankingWeightsConfig
     {

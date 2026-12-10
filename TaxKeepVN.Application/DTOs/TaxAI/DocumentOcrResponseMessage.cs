@@ -1,22 +1,50 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace TaxKeepVN.Application.DTOs.TaxAI
 {
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
     public class DocumentOcrResponseMessage
     {
+        [JsonPropertyName("taskId")]
+        public Guid? TaskId { get; set; }
+
         [JsonPropertyName("message")]
         public string? Message { get; set; }
 
         [JsonPropertyName("data")]
         public DocumentOcrData? Data { get; set; }
     }
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
 
     public class DocumentOcrData
     {
+        // cờ đánh dấu từ phía AI bóc tách bảng kê y tế
+        [JsonPropertyName("isMedicalStatementUpload")]
+        public bool IsMedicalStatementUpload { get; set; }
+
+        [JsonPropertyName("medicalHeader")]
+        public JsonElement? MedicalHeader { get; set; }
+
+        [JsonPropertyName("medicalSections")]
+        public JsonElement? MedicalSections { get; set; }
+
+        [JsonPropertyName("medicalLines")]
+        public JsonElement? MedicalLines { get; set; }
+
+        [JsonPropertyName("medicalSummary")]
+        public JsonElement? MedicalSummary { get; set; }
+
+        [JsonPropertyName("crossCheckIssues")]
+        public List<string>? CrossCheckIssues { get; set; }
+
         [JsonPropertyName("id")]
         public Guid Id { get; set; }
+
+        [JsonPropertyName("taskId")]
+        public Guid? TaskId { get; set; }
 
         [JsonPropertyName("periodId")]
         public Guid? PeriodId { get; set; }
@@ -83,6 +111,15 @@ namespace TaxKeepVN.Application.DTOs.TaxAI
         [JsonPropertyName("insuranceDeducted")]
         public decimal? InsuranceDeducted { get; set; }  // Mục 14b: Bảo hiểm bắt buộc
 
+        [JsonPropertyName("overallConfidence")]
+        public double? OverallConfidence { get; set; }
+
+        [JsonPropertyName("appliedThreshold")]
+        public double? AppliedThreshold { get; set; }
+
+        [JsonPropertyName("isPassedThreshold")]
+        public bool? IsPassedThreshold { get; set; }
+
 
        
 
@@ -110,6 +147,7 @@ namespace TaxKeepVN.Application.DTOs.TaxAI
         [JsonPropertyName("createdAt")]
         public string? CreatedAt { get; set; }
     }
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
 
     public class InvoiceLineItemDto
     {
@@ -131,6 +169,7 @@ namespace TaxKeepVN.Application.DTOs.TaxAI
         [JsonPropertyName("totalPrice")]
         public decimal TotalPrice { get; set; } = 0;
     }
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
 
     public class DocumentValidationStatus
     {
@@ -142,5 +181,8 @@ namespace TaxKeepVN.Application.DTOs.TaxAI
 
         [JsonPropertyName("isIdentityValid")]
         public bool? IsIdentityValid { get; set; }
+
+        [JsonPropertyName("isPassedThreshold")]
+        public bool? IsPassedThreshold { get; set; }
     }
 }

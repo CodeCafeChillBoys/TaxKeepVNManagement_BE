@@ -1,7 +1,8 @@
-using System.Text.Json.Serialization;
+﻿using System.Text.Json.Serialization;
 
 namespace TaxKeepVN.Application.DTOs.OcrAI
 {
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
     public class CertificateExtractedDataDto
     {
         [JsonPropertyName("detectedType")]
@@ -39,5 +40,11 @@ namespace TaxKeepVN.Application.DTOs.OcrAI
 
         [JsonPropertyName("overallConfidence")]
         public double OverallConfidence { get; set; }
+
+        [JsonPropertyName("appliedThreshold")]
+        public double? AppliedThreshold { get; set; }
+
+        [JsonPropertyName("isPassedThreshold")]
+        public bool? IsPassedThreshold { get; set; }
     }
 }

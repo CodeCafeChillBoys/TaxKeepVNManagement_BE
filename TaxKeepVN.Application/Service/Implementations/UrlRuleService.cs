@@ -1,5 +1,11 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Net;
+using System.Net.Http;
 using System.Net.Http.Json;
+using System.Text.Json;
+using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using TaxKeepVN.Application.DTOs.TaxAI;
 using TaxKeepVN.Application.Service.Interfaces;
@@ -8,20 +14,39 @@ namespace TaxKeepVN.Application.Service.Implementations
 {
     public class UrlRuleService : IUrlRuleService
     {
+        private const string CachePrefix = "taxkeep:url_rules:v2:";
+        private const string CacheKeyAll = CachePrefix + "all";
+        private const string CacheKeyActive = CachePrefix + "active";
+        private static readonly JsonSerializerOptions JsonOptions = new()
+        {
+            PropertyNameCaseInsensitive = true
+        };
+
         private readonly HttpClient _httpClient;
         private readonly ILogger<UrlRuleService> _logger;
+        private readonly IRedisCacheService? _redisCache;
 
         public UrlRuleService(
             IHttpClientFactory httpClientFactory,
-            ILogger<UrlRuleService> logger)
+            ILogger<UrlRuleService> logger,
+            IRedisCacheService? redisCache = null)
         {
             _httpClient = httpClientFactory.CreateClient("TaxAIService");
             _logger = logger;
+            _redisCache = redisCache;
         }
 
         // 1. GET /api/url-rules
         public async Task<List<UrlRuleResponse>> GetUrlRulesAsync(bool activeOnly = false)
         {
+            var cacheKey = activeOnly ? CacheKeyActive : CacheKeyAll;
+            if (_redisCache != null)
+            {
+                var cached = await _redisCache.GetAsync<List<UrlRuleResponse>>(cacheKey);
+                if (cached != null && cached.Count > 0)
+                    return cached;
+            }
+
             var url = $"/api/url-rules?active_only={activeOnly.ToString().ToLower()}";
             var response = await _httpClient.GetAsync(url);
             if (!response.IsSuccessStatusCode)
@@ -31,8 +56,15 @@ namespace TaxKeepVN.Application.Service.Implementations
                 throw new HttpRequestException($"AI Service error: {response.StatusCode} - {error}");
             }
 
-            var result = await response.Content.ReadFromJsonAsync<List<UrlRuleResponse>>();
-            return result ?? new List<UrlRuleResponse>();
+            var rawJson = await response.Content.ReadAsStringAsync();
+            var result = await FilterSoftDeletedRulesAsync(rawJson, activeOnly);
+
+            if (_redisCache != null && result.Count > 0)
+            {
+                await _redisCache.SetAsync(cacheKey, result, TimeSpan.FromHours(24));
+            }
+
+            return result;
         }
 
         // 2. GET /api/url-rules/{id}
@@ -78,6 +110,8 @@ namespace TaxKeepVN.Application.Service.Implementations
                 throw new HttpRequestException($"AI Service error: {response.StatusCode} - {error}");
             }
 
+            await InvalidateCacheAsync();
+
             var result = await response.Content.ReadFromJsonAsync<UrlRuleResponse>();
             return result!;
         }
@@ -110,6 +144,8 @@ namespace TaxKeepVN.Application.Service.Implementations
                 throw new HttpRequestException($"AI Service error: {response.StatusCode} - {error}");
             }
 
+            await InvalidateCacheAsync();
+
             return await response.Content.ReadFromJsonAsync<UrlRuleResponse>();
         }
 
@@ -129,7 +165,127 @@ namespace TaxKeepVN.Application.Service.Implementations
                 throw new HttpRequestException($"AI Service error: {response.StatusCode} - {error}");
             }
 
+            await InvalidateCacheAsync();
+
             return true;
+        }
+
+        private async Task<List<UrlRuleResponse>> FilterSoftDeletedRulesAsync(string rawJson, bool activeOnly)
+        {
+            if (string.IsNullOrWhiteSpace(rawJson))
+            {
+                return new List<UrlRuleResponse>();
+            }
+
+            using var document = JsonDocument.Parse(rawJson);
+            if (document.RootElement.ValueKind != JsonValueKind.Array)
+            {
+                return new List<UrlRuleResponse>();
+            }
+
+            var candidates = new List<UrlRuleResponse>();
+
+            foreach (var element in document.RootElement.EnumerateArray())
+            {
+                if (IsExplicitlySoftDeleted(element))
+                {
+                    continue;
+                }
+
+                var rule = element.Deserialize<UrlRuleResponse>(JsonOptions);
+                if (rule == null)
+                {
+                    continue;
+                }
+
+                if (activeOnly && !rule.IsActive)
+                {
+                    continue;
+                }
+
+                candidates.Add(rule);
+            }
+
+            var probeTasks = candidates.Select(async rule =>
+            {
+                // Luôn kiểm tra GET /{id} cho các mục inactive: nếu AI Service trả 404 thì chắc chắn đã xóa mềm
+                // (kể cả khi danh sách tổng có trả kèm trường is_deleted=false hoặc deleted_at=null).
+                if (!rule.IsActive && rule.Id != Guid.Empty)
+                {
+                    var isDeleted = await IsSoftDeletedByProbeAsync(rule.Id);
+                    if (isDeleted)
+                    {
+                        return null;
+                    }
+                }
+
+                return rule;
+            });
+
+            var resolved = await Task.WhenAll(probeTasks);
+            return resolved.Where(r => r != null).Cast<UrlRuleResponse>().ToList();
+        }
+
+        private static bool IsExplicitlySoftDeleted(JsonElement element)
+        {
+            if (element.ValueKind != JsonValueKind.Object)
+            {
+                return false;
+            }
+
+            foreach (var prop in element.EnumerateObject())
+            {
+                if ((prop.Name.Equals("is_deleted", StringComparison.OrdinalIgnoreCase) ||
+                     prop.Name.Equals("isDeleted", StringComparison.OrdinalIgnoreCase)) &&
+                    prop.Value.ValueKind == JsonValueKind.True)
+                {
+                    return true;
+                }
+
+                if ((prop.Name.Equals("deleted_at", StringComparison.OrdinalIgnoreCase) ||
+                     prop.Name.Equals("deletedAt", StringComparison.OrdinalIgnoreCase)) &&
+                    prop.Value.ValueKind != JsonValueKind.Null &&
+                    prop.Value.ValueKind != JsonValueKind.Undefined &&
+                    !(prop.Value.ValueKind == JsonValueKind.String && string.IsNullOrWhiteSpace(prop.Value.GetString())))
+                {
+                    return true;
+                }
+
+                if (prop.Name.Equals("status", StringComparison.OrdinalIgnoreCase) &&
+                    prop.Value.ValueKind == JsonValueKind.String &&
+                    string.Equals(prop.Value.GetString(), "DELETED", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private async Task<bool> IsSoftDeletedByProbeAsync(Guid id)
+        {
+            try
+            {
+                using var probeResponse = await _httpClient.GetAsync($"/api/url-rules/{id}");
+                return probeResponse.StatusCode == HttpStatusCode.NotFound;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Không thể kiểm tra trạng thái xóa mềm của UrlRule {Id}.", id);
+                return false;
+            }
+        }
+
+        private async Task InvalidateCacheAsync()
+        {
+            if (_redisCache == null)
+            {
+                return;
+            }
+
+            await _redisCache.RemoveAsync(CacheKeyAll);
+            await _redisCache.RemoveAsync(CacheKeyActive);
+            await _redisCache.RemoveByPrefixAsync(CachePrefix);
         }
     }
 }

@@ -364,6 +364,74 @@ namespace TaxKeepVN.Application.Service.Implementations
                     return VnPayIpnResponse.Success();
                 }
 
+                // Kiểm tra xem có phải giao dịch mua gói dịch vụ (Subscription) không
+                var subRepo = _unitOfWork.Repository<UserSubscription>();
+                var refStr = orderCode.ToString();
+                var pendingSubs = await subRepo.FindAsync(s => s.PaymentReference == refStr);
+                var pendingSub = pendingSubs.FirstOrDefault();
+                if (pendingSub != null)
+                {
+                    if (pendingSub.Status == "active")
+                    {
+                        return VnPayIpnResponse.OrderAlreadyConfirmed();
+                    }
+
+                    var responseCodeVal = queryParams.TryGetValue("vnp_ResponseCode", out var rspVal) ? rspVal : "99";
+                    var isSuccess = responseCodeVal == "00";
+                    if (isSuccess)
+                    {
+                        var now = DateTimeOffset.UtcNow;
+                        var existingActive = await subRepo.FindAsync(s => s.UserId == pendingSub.UserId && s.Status == "active");
+                        foreach (var s in existingActive)
+                        {
+                            s.Status = "cancelled";
+                            s.UpdatedAt = now;
+                            subRepo.Update(s);
+                        }
+
+                        pendingSub.Status = "active";
+                        pendingSub.PaymentStatus = "paid";
+                        pendingSub.StartsAt = now;
+                        pendingSub.ExpiresAt = pendingSub.BillingCycle == "yearly" ? now.AddYears(1) : now.AddMonths(1);
+                        pendingSub.UpdatedAt = now;
+                        subRepo.Update(pendingSub);
+
+                        if (pendingSub.AmountPaid > 0)
+                        {
+                            var platformWallet = await BookingHelper.GetOrCreatePlatformWalletAsync(_unitOfWork);
+                            var platBefore = platformWallet.AvailableBalance;
+                            platformWallet.AvailableBalance += pendingSub.AmountPaid;
+                            platformWallet.TotalEarned += pendingSub.AmountPaid;
+                            platformWallet.UpdatedAt = now;
+                            _unitOfWork.Repository<UserWallet>().Update(platformWallet);
+
+                            await _unitOfWork.Repository<WalletTransaction>().AddAsync(new WalletTransaction
+                            {
+                                Id = Guid.NewGuid(),
+                                WalletId = platformWallet.Id,
+                                UserId = platformWallet.UserId,
+                                Amount = pendingSub.AmountPaid,
+                                BalanceBefore = platBefore,
+                                BalanceAfter = platformWallet.AvailableBalance,
+                                TransactionType = "SUBSCRIPTION_REVENUE",
+                                ReferenceId = pendingSub.Id,
+                                Description = $"Doanh thu gói qua VNPay đơn #{orderCode}",
+                                CreatedAt = now
+                            });
+                        }
+                    }
+                    else
+                    {
+                        pendingSub.Status = "cancelled";
+                        pendingSub.PaymentStatus = "failed";
+                        pendingSub.UpdatedAt = DateTimeOffset.UtcNow;
+                        subRepo.Update(pendingSub);
+                    }
+
+                    await _unitOfWork.SaveChangesAsync();
+                    return VnPayIpnResponse.Success();
+                }
+
                 return VnPayIpnResponse.OrderNotFound();
             }
 
@@ -471,6 +539,74 @@ namespace TaxKeepVN.Application.Service.Implementations
                         PaymentGateway = "VNPAY",
                         PaymentReference = transactionNoRet,
                         CreatedAt = topUpTx.CreatedAt
+                    };
+                }
+
+                // Kiểm tra xem có phải giao dịch mua gói dịch vụ (Subscription) không
+                var subRepo = _unitOfWork.Repository<UserSubscription>();
+                var refStr = orderCode.ToString();
+                var pendingSubs = await subRepo.FindAsync(s => s.PaymentReference == refStr);
+                var pendingSub = pendingSubs.FirstOrDefault();
+                if (pendingSub != null)
+                {
+                    var responseCodeRet = queryParams.TryGetValue("vnp_ResponseCode", out var subRspVal) ? subRspVal : "99";
+                    var transactionNoRet = queryParams.TryGetValue("vnp_TransactionNo", out var subTxnVal) ? subTxnVal : $"VNPAY_{orderCode}";
+                    var isSuccess = responseCodeRet == "00";
+
+                    if (isSuccess && pendingSub.Status == "pending")
+                    {
+                        var now = DateTimeOffset.UtcNow;
+                        var existingActive = await subRepo.FindAsync(s => s.UserId == pendingSub.UserId && s.Status == "active");
+                        foreach (var s in existingActive)
+                        {
+                            s.Status = "cancelled";
+                            s.UpdatedAt = now;
+                            subRepo.Update(s);
+                        }
+
+                        pendingSub.Status = "active";
+                        pendingSub.PaymentStatus = "paid";
+                        pendingSub.StartsAt = now;
+                        pendingSub.ExpiresAt = pendingSub.BillingCycle == "yearly" ? now.AddYears(1) : now.AddMonths(1);
+                        pendingSub.UpdatedAt = now;
+                        subRepo.Update(pendingSub);
+
+                        if (pendingSub.AmountPaid > 0)
+                        {
+                            var platformWallet = await BookingHelper.GetOrCreatePlatformWalletAsync(_unitOfWork);
+                            var platBefore = platformWallet.AvailableBalance;
+                            platformWallet.AvailableBalance += pendingSub.AmountPaid;
+                            platformWallet.TotalEarned += pendingSub.AmountPaid;
+                            platformWallet.UpdatedAt = now;
+                            _unitOfWork.Repository<UserWallet>().Update(platformWallet);
+
+                            await _unitOfWork.Repository<WalletTransaction>().AddAsync(new WalletTransaction
+                            {
+                                Id = Guid.NewGuid(),
+                                WalletId = platformWallet.Id,
+                                UserId = platformWallet.UserId,
+                                Amount = pendingSub.AmountPaid,
+                                BalanceBefore = platBefore,
+                                BalanceAfter = platformWallet.AvailableBalance,
+                                TransactionType = "SUBSCRIPTION_REVENUE",
+                                ReferenceId = pendingSub.Id,
+                                Description = $"Doanh thu gói qua VNPay đơn #{orderCode}",
+                                CreatedAt = now
+                            });
+                        }
+
+                        await _unitOfWork.SaveChangesAsync();
+                    }
+
+                    return new EscrowTransactionResponse
+                    {
+                        Id = pendingSub.Id,
+                        OrderCode = orderCode,
+                        Amount = pendingSub.AmountPaid,
+                        EscrowStatus = isSuccess ? EscrowStatus.HeldInEscrow : EscrowStatus.Cancelled,
+                        PaymentGateway = "VNPAY",
+                        PaymentReference = transactionNoRet,
+                        CreatedAt = pendingSub.CreatedAt
                     };
                 }
 
@@ -654,30 +790,55 @@ namespace TaxKeepVN.Application.Service.Implementations
             var allEscrows = (await _unitOfWork.Repository<EscrowTransaction>().GetAllAsync()).ToList();
             var allBookings = (await _unitOfWork.Repository<Booking>().GetAllAsync()).ToDictionary(b => b.Id);
 
-            // 1. Quỹ tạm giữ Escrow hiện tại (HeldInEscrow + CoolingDown)
+            // 1. Quỹ tạm giữ Escrow hiện tại (HeldInEscrow + CoolingDown + Disputed đang đóng băng chờ xử lý)
             var activeEscrowItems = allEscrows
-                .Where(e => e.EscrowStatus == EscrowStatus.HeldInEscrow || e.EscrowStatus == EscrowStatus.CoolingDown)
+                .Where(e => e.EscrowStatus == EscrowStatus.HeldInEscrow ||
+                            e.EscrowStatus == EscrowStatus.CoolingDown ||
+                            e.EscrowStatus == EscrowStatus.Disputed)
                 .ToList();
 
             var escrowHoldingBalance = activeEscrowItems.Sum(e => e.Amount);
             var pendingExpertReceivable = activeEscrowItems.Sum(e => e.ExpertReceivable);
             var pendingPlatformCommission = activeEscrowItems.Sum(e => e.CommissionAmount);
 
-            // 2. Doanh thu hoa hồng thực nhận từ các ca đã kết toán Settled
+            // 2. Doanh thu hoa hồng thực nhận & tiền đã giải ngân cho chuyên gia (Settled + phần chia từ PartiallyRefunded)
             var settledItems = allEscrows.Where(e => e.EscrowStatus == EscrowStatus.Settled).ToList();
-            var realizedPlatformRevenue = settledItems.Sum(e => e.CommissionAmount);
-            var totalSettledToExperts = settledItems.Sum(e => e.ExpertReceivable);
+            var partialItems = allEscrows.Where(e => e.EscrowStatus == EscrowStatus.PartiallyRefunded).ToList();
+
+            decimal partialPlatformRevenue = 0m;
+            decimal partialExpertSettled = 0m;
+            foreach (var p in partialItems)
+            {
+                var remaining = Math.Max(0m, p.Amount - p.RefundAmount);
+                if (p.SettledAt.HasValue)
+                {
+                    var fee = Math.Round(remaining * (p.CommissionRate / 100m), 2);
+                    partialPlatformRevenue += fee;
+                    partialExpertSettled += remaining - fee;
+                }
+                else
+                {
+                    // Khách hủy lịch cận giờ (chưa diễn ra ca tư vấn): phần phí phạt không hoàn thuộc về sàn
+                    partialPlatformRevenue += remaining;
+                }
+            }
+
+            var realizedPlatformRevenue = settledItems.Sum(e => e.CommissionAmount) + partialPlatformRevenue;
+            var totalSettledToExperts = settledItems.Sum(e => e.ExpertReceivable) + partialExpertSettled;
 
             // Doanh thu hoa hồng lũy kế (Đã kết toán + Đang tạm giữ trong Escrow)
             var totalAccumulatedRevenue = realizedPlatformRevenue + pendingPlatformCommission;
 
-            // 3. Tổng tiền đã hoàn trả cho người nộp thuế
-            var totalRefundedToTaxpayers = allEscrows.Sum(e => e.RefundAmount);
+            // 3. Tổng tiền đã hoàn trả cho người nộp thuế (chỉ tính các giao dịch ở trạng thái Refunded hoặc PartiallyRefunded)
+            var totalRefundedToTaxpayers = allEscrows
+                .Where(e => e.EscrowStatus == EscrowStatus.Refunded || e.EscrowStatus == EscrowStatus.PartiallyRefunded)
+                .Sum(e => e.RefundAmount);
 
-            // 4. Tổng dòng tiền GMV (Tất cả tiền thực nạp vào sàn: HeldInEscrow, CoolingDown, Settled, Refunded, PartiallyRefunded)
+            // 4. Tổng dòng tiền GMV (Tất cả tiền khách đã thực thanh toán vào sàn: HeldInEscrow, CoolingDown, Disputed, Settled, Refunded, PartiallyRefunded)
             var paidItems = allEscrows
                 .Where(e => e.EscrowStatus == EscrowStatus.HeldInEscrow || 
                             e.EscrowStatus == EscrowStatus.CoolingDown || 
+                            e.EscrowStatus == EscrowStatus.Disputed ||
                             e.EscrowStatus == EscrowStatus.Settled || 
                             e.EscrowStatus == EscrowStatus.Refunded || 
                             e.EscrowStatus == EscrowStatus.PartiallyRefunded)
@@ -694,6 +855,7 @@ namespace TaxKeepVN.Application.Service.Implementations
                 SettledCount = allEscrows.Count(e => e.EscrowStatus == EscrowStatus.Settled),
                 RefundedCount = allEscrows.Count(e => e.EscrowStatus == EscrowStatus.Refunded),
                 PartiallyRefundedCount = allEscrows.Count(e => e.EscrowStatus == EscrowStatus.PartiallyRefunded),
+                DisputedCount = allEscrows.Count(e => e.EscrowStatus == EscrowStatus.Disputed),
                 CancelledCount = allEscrows.Count(e => e.EscrowStatus == EscrowStatus.Cancelled)
             };
 

@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using TaxKeepDomain.Entities;
 using TaxKeepVN.Domain.Entities;
 using TaxKeepVN.Domain.Enums;
 
@@ -17,10 +19,15 @@ namespace TaxKeepVN.Infrastructure.Contexts
         public DbSet<SystemNotification> SystemNotifications { get; set; }
         public DbSet<IncomeSource> IncomeSources { get; set; }
         public DbSet<DependentDocumentRule> DependentDocumentRules { get; set; }
+        public DbSet<DependentRelationshipCatalog> DependentRelationships { get; set; }
+        public DbSet<DependentGroupCatalog> DependentGroups { get; set; }
         public DbSet<TaxPeriod> TaxPeriods { get; set; }
         public DbSet<TaxDocumentType> DocumentTypes { get; set; }
         public DbSet<Document> Documents { get; set; }
         public DbSet<DocumentItem> DocumentItems { get; set; }
+        public DbSet<MedicalStatement> MedicalStatements { get; set; }
+        public DbSet<MedicalStatementLine> MedicalStatementLines { get; set; }
+        public DbSet<MedicalEligibleCategory> MedicalEligibleCategories { get; set; }
         public DbSet<Income> Incomes { get; set; }
 
         // Tax Settlement & Domain-Specific Configurations
@@ -39,6 +46,7 @@ namespace TaxKeepVN.Infrastructure.Contexts
         public DbSet<Specialization> Specializations { get; set; }
         public DbSet<ExpertCertificateConfiguration> ExpertCertificateConfigurations { get; set; }
         public DbSet<ExpertSearchConfiguration> ExpertSearchConfigurations { get; set; }
+        public DbSet<AdminDashboardConfiguration> AdminDashboardConfigurations { get; set; }
         public DbSet<ConsultationFeeConfiguration> ConsultationFeeConfigurations { get; set; }
         public DbSet<ExpertApplication> ExpertApplications { get; set; }
         public DbSet<ExpertApplicationSpecialization> ExpertApplicationSpecializations { get; set; }
@@ -51,10 +59,37 @@ namespace TaxKeepVN.Infrastructure.Contexts
         public DbSet<Booking> Bookings { get; set; }
         public DbSet<EscrowTransaction> EscrowTransactions { get; set; }
         public DbSet<ConsultationSession> ConsultationSessions { get; set; }
+        public DbSet<ConsultationMessage> ConsultationMessages { get; set; }
         public DbSet<UserWallet> UserWallets { get; set; }
         public DbSet<WalletTransaction> WalletTransactions { get; set; }
         public DbSet<WithdrawalRequest> WithdrawalRequests { get; set; }
         public DbSet<BookingDispute> BookingDisputes { get; set; }
+
+        // Subscription
+        public DbSet<SubscriptionPlan> SubscriptionPlans { get; set; }
+        public DbSet<UserSubscription> UserSubscriptions { get; set; }
+        public DbSet<SubscriptionQuotaUsage> SubscriptionQuotaUsages { get; set; }
+
+        public DbSet<Permission> Permissions { get; set; }
+
+        public DbSet<RolePermission> RolePermissions { get; set; }
+
+        protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
+        {
+            base.ConfigureConventions(configurationBuilder);
+
+            configurationBuilder.Properties<DateTime>()
+                .HaveConversion<UtcDateTimeConverter>();
+
+            configurationBuilder.Properties<DateTime?>()
+                .HaveConversion<NullableUtcDateTimeConverter>();
+
+            configurationBuilder.Properties<DateTimeOffset>()
+                .HaveConversion<UtcDateTimeOffsetConverter>();
+
+            configurationBuilder.Properties<DateTimeOffset?>()
+                .HaveConversion<NullableUtcDateTimeOffsetConverter>();
+        }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -76,6 +111,11 @@ namespace TaxKeepVN.Infrastructure.Contexts
                 entity.Property(u => u.RoleId).HasColumnName("role_id").HasDefaultValue(1);
                 entity.Property(u => u.UserRole).HasColumnName("user_role").HasDefaultValue("taxpayer");
                 entity.Property(u => u.IsVerified).HasColumnName("is_verified").HasDefaultValue(false);
+                entity.Property(u => u.IsEmailVerified).HasColumnName("is_email_verified").HasDefaultValue(false);
+                entity.Property(u => u.EmailVerificationToken).HasColumnName("email_verification_token").IsRequired(false);
+                entity.Property(u => u.EmailVerificationTokenExpiry).HasColumnName("email_verification_token_expiry").IsRequired(false);
+                entity.Property(u => u.PasswordResetToken).HasColumnName("password_reset_token").IsRequired(false);
+                entity.Property(u => u.PasswordResetTokenExpiry).HasColumnName("password_reset_token_expiry").IsRequired(false);
                 entity.Property(u => u.CreatedAt).HasColumnName("created_at");
                 entity.Property(u => u.UpdatedAt).HasColumnName("updated_at");
                 entity.Property(u => u.DateOfBirth).HasColumnName("date_of_birth");
@@ -92,6 +132,8 @@ namespace TaxKeepVN.Infrastructure.Contexts
                 // Unique indexes
                 entity.HasIndex(u => u.CitizenId).IsUnique().HasDatabaseName("idx_users_citizen_id");
                 entity.HasIndex(u => u.Email).IsUnique().HasDatabaseName("idx_users_email");
+                entity.HasIndex(u => u.EmailVerificationToken).HasDatabaseName("idx_users_email_verification_token");
+                entity.HasIndex(u => u.PasswordResetToken).HasDatabaseName("idx_users_password_reset_token");
             });
 
             // ── Role ────────────────────────────────────────────────────────────
@@ -138,8 +180,9 @@ namespace TaxKeepVN.Infrastructure.Contexts
                 entity.Property(d => d.Id).HasColumnName("id");
                 entity.Property(d => d.TaxpayerId).HasColumnName("taxpayer_id");
                 entity.Property(d => d.FullName).HasColumnName("full_name").IsRequired();
+                entity.Property(d => d.Gender).HasColumnName("gender").HasMaxLength(10);
                 entity.Property(d => d.Relationship).HasColumnName("relationship")
-                    .HasConversion<string>().IsRequired();
+                    .HasMaxLength(50).IsRequired();
                 entity.Property(d => d.CitizenId).HasColumnName("citizen_id");
                 entity.Property(d => d.BirthCertNumber).HasColumnName("birth_cert_number");
                 entity.Property(d => d.TaxIdNumber).HasColumnName("tax_id_number");
@@ -153,15 +196,21 @@ namespace TaxKeepVN.Infrastructure.Contexts
 
                 // Cột trong database PostgreSQL sử dụng quy ước snake_case
                 entity.Property(d => d.CurrentGroup).HasColumnName("current_group")
-                    .HasConversion<string>();
+                    .HasMaxLength(50).IsRequired();
                 entity.Property(d => d.BirthDate).HasColumnName("birth_date");
                 entity.Property(d => d.IsDeleted).HasColumnName("is_deleted").HasDefaultValue(false);
                 entity.Property(d => d.IsProfileComplete).HasColumnName("is_profile_complete").HasDefaultValue(false);
+                entity.Property(d => d.IdentityUpdatedAt).HasColumnName("identity_updated_at");
 
                 // Index để query overlap nhanh theo CitizenId và BirthCertNumber
                 entity.HasIndex(d => d.CitizenId).HasDatabaseName("idx_dependents_citizen_id");
                 entity.HasIndex(d => d.BirthCertNumber).HasDatabaseName("idx_dependents_birth_cert");
                 entity.HasIndex(d => d.TaxpayerId).HasDatabaseName("idx_dependents_taxpayer_id");
+
+                entity.HasOne<User>()
+                    .WithMany()
+                    .HasForeignKey(d => d.TaxpayerId)
+                    .OnDelete(DeleteBehavior.Cascade);
             });
 
             // ── DependentDocument ────────────────────────────────────────────────
@@ -172,7 +221,7 @@ namespace TaxKeepVN.Infrastructure.Contexts
 
                 entity.Property(d => d.Id).HasColumnName("id");
                 entity.Property(d => d.DependentId).HasColumnName("dependent_id").IsRequired();
-                entity.Property(d => d.DocType).HasColumnName("doc_type").HasConversion<string>().IsRequired();
+                entity.Property(d => d.DocType).HasColumnName("doc_type").IsRequired();
                 entity.Property(d => d.FileMimeType).HasColumnName("file_mime_type").IsRequired();
                 entity.Property(d => d.FileUrl).HasColumnName("file_url").IsRequired();
                 entity.Property(d => d.IsReadable).HasColumnName("is_readable");
@@ -195,15 +244,201 @@ namespace TaxKeepVN.Infrastructure.Contexts
                 entity.Property(r => r.RuleId).HasColumnName("rule_id");
                 entity.Property(r => r.TargetGroup).HasColumnName("target_group").HasMaxLength(50).IsRequired();
                 entity.Property(r => r.DocType).HasColumnName("doc_type").HasMaxLength(50).IsRequired();
+                entity.Property(r => r.DocName).HasColumnName("doc_name").HasMaxLength(150);
                 entity.Property(r => r.IsMandatory).HasColumnName("is_mandatory").HasDefaultValue(true);
                 entity.Property(r => r.Description).HasColumnName("description");
+                entity.Property(r => r.AlternativeGroup).HasColumnName("alternative_group").HasMaxLength(50);
+                entity.Property(r => r.Source).HasColumnName("source").HasMaxLength(20).HasDefaultValue("ADMIN");
                 entity.Property(r => r.IsActive).HasColumnName("is_active").HasDefaultValue(true);
                 entity.Property(r => r.CreatedAt).HasColumnName("created_at");
                 entity.Property(r => r.UpdatedAt).HasColumnName("updated_at");
 
+                entity.HasIndex(r => new { r.TargetGroup, r.DocType, r.AlternativeGroup })
+                    .IsUnique()
+                    .HasFilter("\"alternative_group\" IS NOT NULL")
+                    .HasDatabaseName("uq_group_doc_rule_with_alternative_group");
+
                 entity.HasIndex(r => new { r.TargetGroup, r.DocType })
                     .IsUnique()
-                    .HasDatabaseName("uq_group_doc_rule");
+                    .HasFilter("\"alternative_group\" IS NULL")
+                    .HasDatabaseName("uq_group_doc_rule_without_alternative_group");
+            });
+
+            // ── DependentRelationshipCatalog ─────────────────────────────────────
+            modelBuilder.Entity<DependentRelationshipCatalog>(entity =>
+            {
+                entity.ToTable("dependent_relationships");
+                entity.HasKey(r => r.Code);
+
+                entity.Property(r => r.Code).HasColumnName("code").HasMaxLength(50);
+                entity.Property(r => r.Name).HasColumnName("name").HasMaxLength(255).IsRequired();
+                entity.Property(r => r.DisplayOrder).HasColumnName("display_order").HasDefaultValue(0);
+                entity.Property(r => r.IsActive).HasColumnName("is_active").HasDefaultValue(true);
+
+                entity.HasMany(r => r.Groups)
+                    .WithOne(g => g.Relationship)
+                    .HasForeignKey(g => g.RelationshipCode)
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                entity.HasData(
+                    new DependentRelationshipCatalog { Code = "CHILD", Name = "Con", DisplayOrder = 1, IsActive = true },
+                    new DependentRelationshipCatalog { Code = "SPOUSE", Name = "Vợ/chồng", DisplayOrder = 2, IsActive = true },
+                    new DependentRelationshipCatalog { Code = "PARENT", Name = "Cha/mẹ", DisplayOrder = 3, IsActive = true },
+                    new DependentRelationshipCatalog { Code = "OTHER_DEPENDENT", Name = "Cá nhân khác không nơi nương tựa", DisplayOrder = 4, IsActive = true }
+                );
+            });
+
+            // ── DependentGroupCatalog ────────────────────────────────────────────
+            modelBuilder.Entity<DependentGroupCatalog>(entity =>
+            {
+                entity.ToTable("dependent_groups");
+                entity.HasKey(g => g.Code);
+
+                entity.Property(g => g.Code).HasColumnName("code").HasMaxLength(50);
+                entity.Property(g => g.Name).HasColumnName("name").HasMaxLength(255).IsRequired();
+                entity.Property(g => g.RelationshipCode).HasColumnName("relationship_code").HasMaxLength(50);
+                entity.Property(g => g.MinAge).HasColumnName("min_age");
+                entity.Property(g => g.MaxAge).HasColumnName("max_age");
+                entity.Property(g => g.RequireDisabled).HasColumnName("require_disabled").HasDefaultValue(false);
+                entity.Property(g => g.RequireStudying).HasColumnName("require_studying").HasDefaultValue(false);
+                entity.Property(g => g.Level).HasColumnName("level").HasDefaultValue(0);
+                entity.Property(g => g.DisplayOrder).HasColumnName("display_order").HasDefaultValue(0);
+                entity.Property(g => g.IsActive).HasColumnName("is_active").HasDefaultValue(true);
+                entity.Property(g => g.Source).HasColumnName("source").HasMaxLength(20).HasDefaultValue("ADMIN");
+                entity.Property(g => g.CreatedAt).HasColumnName("created_at");
+                entity.Property(g => g.UpdatedAt).HasColumnName("updated_at");
+
+                var seedDate = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+                entity.HasData(
+                    new DependentGroupCatalog
+                    {
+                        Code = "CHILD_UNDER_18",
+                        Name = "Con dưới 18 tuổi",
+                        RelationshipCode = "CHILD",
+                        MinAge = null,
+                        MaxAge = 18,
+                        RequireDisabled = false,
+                        RequireStudying = false,
+                        Level = 0,
+                        DisplayOrder = 1,
+                        IsActive = true,
+                        Source = "SEED",
+                        CreatedAt = seedDate,
+                        UpdatedAt = seedDate
+                    },
+                    new DependentGroupCatalog
+                    {
+                        Code = "CHILD_OVER_18_DISABLED",
+                        Name = "Con từ 18 tuổi trở lên bị khuyết tật",
+                        RelationshipCode = "CHILD",
+                        MinAge = 18,
+                        MaxAge = null,
+                        RequireDisabled = true,
+                        RequireStudying = false,
+                        Level = 1,
+                        DisplayOrder = 2,
+                        IsActive = true,
+                        Source = "SEED",
+                        CreatedAt = seedDate,
+                        UpdatedAt = seedDate
+                    },
+                    new DependentGroupCatalog
+                    {
+                        Code = "CHILD_OVER_18_STUDYING",
+                        Name = "Con từ 18 tuổi trở lên đang đi học",
+                        RelationshipCode = "CHILD",
+                        MinAge = 18,
+                        MaxAge = null,
+                        RequireDisabled = false,
+                        RequireStudying = true,
+                        Level = 1,
+                        DisplayOrder = 3,
+                        IsActive = true,
+                        Source = "SEED",
+                        CreatedAt = seedDate,
+                        UpdatedAt = seedDate
+                    },
+                    new DependentGroupCatalog
+                    {
+                        Code = "SPOUSE_DISABLED",
+                        Name = "Vợ/Chồng khuyết tật",
+                        RelationshipCode = "SPOUSE",
+                        MinAge = null,
+                        MaxAge = null,
+                        RequireDisabled = true,
+                        RequireStudying = false,
+                        Level = 0,
+                        DisplayOrder = 4,
+                        IsActive = true,
+                        Source = "SEED",
+                        CreatedAt = seedDate,
+                        UpdatedAt = seedDate
+                    },
+                    new DependentGroupCatalog
+                    {
+                        Code = "SPOUSE_RETIRED",
+                        Name = "Vợ/Chồng ngoài độ tuổi lao động",
+                        RelationshipCode = "SPOUSE",
+                        MinAge = null,
+                        MaxAge = null,
+                        RequireDisabled = false,
+                        RequireStudying = false,
+                        Level = 1,
+                        DisplayOrder = 5,
+                        IsActive = true,
+                        Source = "SEED",
+                        CreatedAt = seedDate,
+                        UpdatedAt = seedDate
+                    },
+                    new DependentGroupCatalog
+                    {
+                        Code = "PARENT_DISABLED",
+                        Name = "Cha/Mẹ khuyết tật",
+                        RelationshipCode = "PARENT",
+                        MinAge = null,
+                        MaxAge = null,
+                        RequireDisabled = true,
+                        RequireStudying = false,
+                        Level = 0,
+                        DisplayOrder = 6,
+                        IsActive = true,
+                        Source = "SEED",
+                        CreatedAt = seedDate,
+                        UpdatedAt = seedDate
+                    },
+                    new DependentGroupCatalog
+                    {
+                        Code = "PARENT_RETIRED",
+                        Name = "Cha/Mẹ ngoài độ tuổi lao động",
+                        RelationshipCode = "PARENT",
+                        MinAge = null,
+                        MaxAge = null,
+                        RequireDisabled = false,
+                        RequireStudying = false,
+                        Level = 1,
+                        DisplayOrder = 7,
+                        IsActive = true,
+                        Source = "SEED",
+                        CreatedAt = seedDate,
+                        UpdatedAt = seedDate
+                    },
+                    new DependentGroupCatalog
+                    {
+                        Code = "OTHER_HELPLESS",
+                        Name = "Cá nhân không nơi nương tựa khác",
+                        RelationshipCode = "OTHER_DEPENDENT",
+                        MinAge = null,
+                        MaxAge = null,
+                        RequireDisabled = false,
+                        RequireStudying = false,
+                        Level = 0,
+                        DisplayOrder = 8,
+                        IsActive = true,
+                        Source = "SEED",
+                        CreatedAt = seedDate,
+                        UpdatedAt = seedDate
+                    }
+                );
             });
 
             // ── TaxPeriod ────────────────────────────────────────────────────────
@@ -279,6 +514,9 @@ namespace TaxKeepVN.Infrastructure.Contexts
                 entity.Property(d => d.IsYearValid).HasColumnName("is_year_valid");
                 entity.Property(d => d.IsIdentityValid).HasColumnName("is_identity_valid");
                 entity.Property(d => d.IsNotReimbursed).HasColumnName("is_not_reimbursed").HasDefaultValue(false);
+                entity.Property(d => d.OverallConfidence).HasColumnName("overall_confidence").HasColumnType("numeric(5,4)");
+                entity.Property(d => d.AppliedThreshold).HasColumnName("applied_threshold").HasColumnType("numeric(5,4)");
+                entity.Property(d => d.IsPassedThreshold).HasColumnName("is_passed_threshold");
                 entity.Property(d => d.Status).HasColumnName("status").HasMaxLength(50).HasDefaultValue("UPLOADED").IsRequired();
                 entity.Property(d => d.CreatedAt).HasColumnName("created_at");
 
@@ -295,6 +533,103 @@ namespace TaxKeepVN.Infrastructure.Contexts
 
                 entity.HasIndex(d => d.PeriodId).HasDatabaseName("idx_documents_period_id");
                 entity.HasIndex(d => d.DocTypeCode).HasDatabaseName("idx_documents_doc_type_code");
+            });
+
+            // ── MedicalStatement ──────────────────────────────────────────────────
+            modelBuilder.Entity<MedicalStatement>(entity =>
+            {
+                entity.ToTable("medical_statements");
+                entity.HasKey(ms => ms.Id);
+
+                entity.Property(ms => ms.Id).HasColumnName("id");
+                entity.Property(ms => ms.DocumentId).HasColumnName("document_id").IsRequired();
+                entity.Property(ms => ms.FileUrl).HasColumnName("file_url").IsRequired();
+                entity.Property(ms => ms.OriginalFilename).HasColumnName("original_filename").HasMaxLength(255);
+                entity.Property(ms => ms.FormCode).HasColumnName("form_code").HasMaxLength(50);
+                entity.Property(ms => ms.StatementNumber).HasColumnName("statement_number").HasMaxLength(100);
+                entity.Property(ms => ms.PatientName).HasColumnName("patient_name").HasMaxLength(255);
+                entity.Property(ms => ms.PatientDob).HasColumnName("patient_dob");
+                entity.Property(ms => ms.PatientGender).HasColumnName("patient_gender").HasMaxLength(20);
+                entity.Property(ms => ms.PatientIdCard).HasColumnName("patient_id_card").HasMaxLength(50);
+                entity.Property(ms => ms.InsuranceNumber).HasColumnName("insurance_number").HasMaxLength(50);
+                entity.Property(ms => ms.BenefitRate).HasColumnName("benefit_rate").HasColumnType("numeric(5,2)");
+                entity.Property(ms => ms.HospitalName).HasColumnName("hospital_name").HasMaxLength(255);
+                entity.Property(ms => ms.HospitalCode).HasColumnName("hospital_code").HasMaxLength(50);
+                entity.Property(ms => ms.Department).HasColumnName("department").HasMaxLength(255);
+                entity.Property(ms => ms.AdmissionDate).HasColumnName("admission_date");
+                entity.Property(ms => ms.DischargeDate).HasColumnName("discharge_date");
+                entity.Property(ms => ms.TreatmentType).HasColumnName("treatment_type").HasMaxLength(50);
+                entity.Property(ms => ms.TotalHospitalAmount).HasColumnName("total_hospital_amount").HasColumnType("numeric(18,2)");
+                entity.Property(ms => ms.InsurancePaidAmount).HasColumnName("insurance_paid_amount").HasColumnType("numeric(18,2)");
+                entity.Property(ms => ms.PatientPaidAmount).HasColumnName("patient_paid_amount").HasColumnType("numeric(18,2)");
+                entity.Property(ms => ms.PatientSelfPayAmount).HasColumnName("patient_self_pay_amount").HasColumnType("numeric(18,2)");
+                entity.Property(ms => ms.TotalEligibleAmount).HasColumnName("total_eligible_amount").HasColumnType("numeric(18,2)");
+                entity.Property(ms => ms.OverallConfidence).HasColumnName("overall_confidence").HasColumnType("numeric(5,4)");
+                entity.Property(ms => ms.AppliedThreshold).HasColumnName("applied_threshold").HasColumnType("numeric(5,4)");
+                entity.Property(ms => ms.IsPassedThreshold).HasColumnName("is_passed_threshold");
+                entity.Property(ms => ms.Status).HasColumnName("status").HasMaxLength(50).HasDefaultValue("UPLOADED").IsRequired();
+                entity.Property(ms => ms.ValidationErrors).HasColumnName("validation_errors");
+                entity.Property(ms => ms.CreatedAt).HasColumnName("created_at").HasDefaultValueSql("CURRENT_TIMESTAMP");
+                entity.Property(ms => ms.UpdatedAt).HasColumnName("updated_at");
+
+                entity.HasOne(ms => ms.Document)
+                    .WithOne(d => d.MedicalStatement)
+                    .HasForeignKey<MedicalStatement>(ms => ms.DocumentId)
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                entity.HasIndex(ms => ms.DocumentId).IsUnique().HasDatabaseName("idx_medical_statements_document_id");
+            });
+
+            // ── MedicalStatementLine ──────────────────────────────────────────────
+            modelBuilder.Entity<MedicalStatementLine>(entity =>
+            {
+                entity.ToTable("medical_statement_lines");
+                entity.HasKey(l => l.Id);
+
+                entity.Property(l => l.Id).HasColumnName("id").UseIdentityByDefaultColumn();
+                entity.Property(l => l.MedicalStatementId).HasColumnName("medical_statement_id").IsRequired();
+                entity.Property(l => l.LineOrder).HasColumnName("line_order").IsRequired();
+                entity.Property(l => l.SectionCode).HasColumnName("section_code").HasMaxLength(20);
+                entity.Property(l => l.SectionName).HasColumnName("section_name").HasMaxLength(255);
+                entity.Property(l => l.ItemName).HasColumnName("item_name").HasMaxLength(500).IsRequired();
+                entity.Property(l => l.Unit).HasColumnName("unit").HasMaxLength(50);
+                entity.Property(l => l.Quantity).HasColumnName("quantity").HasColumnType("numeric(18,4)").HasDefaultValue(0m);
+                entity.Property(l => l.UnitPrice).HasColumnName("unit_price").HasColumnType("numeric(18,2)").HasDefaultValue(0m);
+                entity.Property(l => l.TotalAmount).HasColumnName("total_amount").HasColumnType("numeric(18,2)").HasDefaultValue(0m);
+                entity.Property(l => l.InsurancePaid).HasColumnName("insurance_paid").HasColumnType("numeric(18,2)").HasDefaultValue(0m);
+                entity.Property(l => l.PatientCoPay).HasColumnName("patient_copay").HasColumnType("numeric(18,2)").HasDefaultValue(0m);
+                entity.Property(l => l.PatientSelfPay).HasColumnName("patient_self_pay").HasColumnType("numeric(18,2)").HasDefaultValue(0m);
+                entity.Property(l => l.IsEligibleDeduction).HasColumnName("is_eligible_deduction").HasDefaultValue(true);
+                entity.Property(l => l.DeductionReason).HasColumnName("deduction_reason").HasMaxLength(255);
+                entity.Property(l => l.DeductionStatus).HasColumnName("deduction_status").HasMaxLength(50).HasDefaultValue("ELIGIBLE");
+                entity.Property(l => l.EligibleAmount).HasColumnName("eligible_amount").HasColumnType("numeric(18,2)").HasDefaultValue(0m);
+                entity.Property(l => l.CreatedAt).HasColumnName("created_at").HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                entity.HasOne(l => l.MedicalStatement)
+                    .WithMany(ms => ms.Lines)
+                    .HasForeignKey(l => l.MedicalStatementId)
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                entity.HasIndex(l => l.MedicalStatementId).HasDatabaseName("idx_medical_statement_lines_statement_id");
+            });
+
+            // ── MedicalEligibleCategory (Quyết định 697/QĐ-BYT) ───────────────
+            modelBuilder.Entity<MedicalEligibleCategory>(entity =>
+            {
+                entity.ToTable("medical_eligible_categories");
+                entity.HasKey(c => c.Id);
+                entity.Property(c => c.Id).HasColumnName("id");
+                entity.Property(c => c.CategoryCode).HasColumnName("category_code").HasMaxLength(50).IsRequired();
+                entity.Property(c => c.CategoryName).HasColumnName("category_name").HasMaxLength(255).IsRequired();
+                entity.Property(c => c.SectionCode).HasColumnName("section_code").HasMaxLength(20).IsRequired();
+                entity.Property(c => c.IsEligible).HasColumnName("is_eligible").IsRequired();
+                entity.Property(c => c.Description).HasColumnName("description");
+                entity.Property(c => c.Keywords).HasColumnName("keywords");
+                entity.Property(c => c.IsDeleted).HasColumnName("is_deleted").IsRequired();
+                entity.Property(c => c.DeletedAt).HasColumnName("deleted_at");
+                entity.Property(c => c.CreatedAt).HasColumnName("created_at");
+                entity.Property(c => c.UpdatedAt).HasColumnName("updated_at");
+                entity.HasIndex(c => c.CategoryCode).IsUnique().HasDatabaseName("idx_medical_eligible_categories_code");
             });
 
             // ── Income ───────────────────────────────────────────────────────────
@@ -366,7 +701,16 @@ namespace TaxKeepVN.Infrastructure.Contexts
                     new SystemConfig { ConfigId = Guid.Parse("44444444-0000-0000-0000-000000000016"), ConfigKey = "DISPUTE_WINDOW_HOURS", ConfigValue = "24", Description = "Thời hạn cho phép người nộp thuế gửi khiếu nại sau khi kết thúc ca (Giờ)", IsActive = true, CreatedAt = seedTime, UpdatedAt = seedTime },
                     new SystemConfig { ConfigId = Guid.Parse("44444444-0000-0000-0000-000000000017"), ConfigKey = "DISPUTE_EXPERT_REPLY_HOURS", ConfigValue = "24", Description = "Thời hạn Chuyên gia phải gửi phản biện khiếu nại (Giờ)", IsActive = true, CreatedAt = seedTime, UpdatedAt = seedTime },
                     new SystemConfig { ConfigId = Guid.Parse("44444444-0000-0000-0000-000000000018"), ConfigKey = "EXPERT_LATE_CANCEL_HOURS", ConfigValue = "12", Description = "Mốc thời gian hủy sát giờ của Chuyên gia bị ghi nhận vi phạm/phạt (Giờ)", IsActive = true, CreatedAt = seedTime, UpdatedAt = seedTime },
-                    new SystemConfig { ConfigId = Guid.Parse("44444444-0000-0000-0000-000000000019"), ConfigKey = "EXPERT_LATE_CANCEL_PENALTY_VND", ConfigValue = "100000", Description = "Mức tiền phạt Chuyên gia khi hủy lịch sát giờ hẹn (VNĐ)", IsActive = true, CreatedAt = seedTime, UpdatedAt = seedTime }
+                    new SystemConfig { ConfigId = Guid.Parse("44444444-0000-0000-0000-000000000019"), ConfigKey = "EXPERT_LATE_CANCEL_PENALTY_VND", ConfigValue = "100000", Description = "Mức tiền phạt Chuyên gia khi hủy lịch sát giờ hẹn (VNĐ)", IsActive = true, CreatedAt = seedTime, UpdatedAt = seedTime },
+                    new SystemConfig { ConfigId = Guid.Parse("44444444-0000-0000-0000-000000000020"), ConfigKey = "CHAT_MESSAGE_MAX_LENGTH", ConfigValue = "4000", Description = "Số ký tự tối đa cho phép trong một tin nhắn chat tư vấn", IsActive = true, CreatedAt = seedTime, UpdatedAt = seedTime },
+                    new SystemConfig { ConfigId = Guid.Parse("44444444-0000-0000-0000-000000000021"), ConfigKey = "CHAT_ALLOWED_ATTACHMENT_TYPES", ConfigValue = "IMAGE,PDF,DOCUMENT", Description = "Danh sách định dạng tệp đính kèm được phép trong chat tư vấn", IsActive = true, CreatedAt = seedTime, UpdatedAt = seedTime },
+                    new SystemConfig { ConfigId = Guid.Parse("44444444-0000-0000-0000-000000000022"), ConfigKey = "CHAT_MAX_ATTACHMENT_URL_LENGTH", ConfigValue = "1000", Description = "Độ dài tối đa của URL tệp đính kèm trong chat tư vấn", IsActive = true, CreatedAt = seedTime, UpdatedAt = seedTime },
+                    new SystemConfig { ConfigId = Guid.Parse("44444444-0000-0000-0000-000000000023"), ConfigKey = "CHAT_HISTORY_DEFAULT_PAGE_SIZE", ConfigValue = "50", Description = "Số lượng tin nhắn mặc định hiển thị trên một trang lịch sử chat", IsActive = true, CreatedAt = seedTime, UpdatedAt = seedTime },
+                    new SystemConfig { ConfigId = Guid.Parse("44444444-0000-0000-0000-000000000024"), ConfigKey = "CHAT_HISTORY_MAX_PAGE_SIZE", ConfigValue = "100", Description = "Số lượng tin nhắn tối đa cho phép lấy trên một trang lịch sử chat", IsActive = true, CreatedAt = seedTime, UpdatedAt = seedTime },
+                    new SystemConfig { ConfigId = Guid.Parse("44444444-0000-0000-0000-000000000025"), ConfigKey = "CONSULTATION_ROOM_URL_BASE", ConfigValue = "https://meet.jit.si", Description = "URL gốc của hệ thống phòng họp trực tuyến", IsActive = true, CreatedAt = seedTime, UpdatedAt = seedTime },
+                    new SystemConfig { ConfigId = Guid.Parse("44444444-0000-0000-0000-000000000026"), ConfigKey = "DEPENDENT_PARENT_MALE_MAX_AGE", ConfigValue = "62", Description = "Tuổi tối đa áp dụng cam kết thu nhập cho cha (tuổi)", IsActive = true, CreatedAt = seedTime, UpdatedAt = seedTime },
+                    new SystemConfig { ConfigId = Guid.Parse("44444444-0000-0000-0000-000000000027"), ConfigKey = "DEPENDENT_PARENT_FEMALE_MAX_AGE", ConfigValue = "60", Description = "Tuổi tối đa áp dụng cam kết thu nhập cho mẹ (tuổi)", IsActive = true, CreatedAt = seedTime, UpdatedAt = seedTime },
+                    new SystemConfig { ConfigId = Guid.Parse("44444444-0000-0000-0000-000000000028"), ConfigKey = "DEPENDENT_PARENT_MONTHLY_INCOME_LIMIT_VND", ConfigValue = "1000000", Description = "Ngưỡng thu nhập tháng tối đa cần cam kết của cha/mẹ (VNĐ)", IsActive = true, CreatedAt = seedTime, UpdatedAt = seedTime }
                 );
             });
 
@@ -423,8 +767,6 @@ namespace TaxKeepVN.Infrastructure.Contexts
                 entity.ToTable("consultation_platform_policies");
                 entity.HasKey(p => p.Id);
                 entity.Property(p => p.Id).HasColumnName("id");
-                entity.Property(p => p.ExpertMinFeeVnd).HasColumnName("expert_min_fee_vnd").HasPrecision(18, 2).IsRequired();
-                entity.Property(p => p.ExpertMaxFeeVnd).HasColumnName("expert_max_fee_vnd").HasPrecision(18, 2).IsRequired();
                 entity.Property(p => p.BookingSlotHoldMinutes).HasColumnName("booking_slot_hold_minutes").IsRequired();
                 entity.Property(p => p.BookingMinLeadTimeHours).HasColumnName("booking_min_lead_time_hours").IsRequired();
                 entity.Property(p => p.ExpertConfirmTimeoutHours).HasColumnName("expert_confirm_timeout_hours").IsRequired();
@@ -442,6 +784,12 @@ namespace TaxKeepVN.Infrastructure.Contexts
                 entity.Property(p => p.ExpertLateCancelPenaltyVnd).HasColumnName("expert_late_cancel_penalty_vnd").HasPrecision(18, 2).IsRequired();
                 entity.Property(p => p.DisputeWindowHours).HasColumnName("dispute_window_hours").IsRequired();
                 entity.Property(p => p.DisputeExpertReplyHours).HasColumnName("dispute_expert_reply_hours").IsRequired();
+                entity.Property(p => p.ChatMessageMaxLength).HasColumnName("chat_message_max_length").HasDefaultValue(4000);
+                entity.Property(p => p.ChatAllowedAttachmentTypes).HasColumnName("chat_allowed_attachment_types").HasMaxLength(100).HasDefaultValue("IMAGE,PDF,DOCUMENT");
+                entity.Property(p => p.ChatMaxAttachmentUrlLength).HasColumnName("chat_max_attachment_url_length").HasDefaultValue(1000);
+                entity.Property(p => p.ChatHistoryDefaultPageSize).HasColumnName("chat_history_default_page_size").HasDefaultValue(50);
+                entity.Property(p => p.ChatHistoryMaxPageSize).HasColumnName("chat_history_max_page_size").HasDefaultValue(100);
+                entity.Property(p => p.ChatRoomUrlBase).HasColumnName("chat_room_url_base").HasMaxLength(500).HasDefaultValue("https://meet.jit.si");
                 entity.Property(p => p.IsActive).HasColumnName("is_active").HasDefaultValue(true);
                 entity.Property(p => p.CreatedAt).HasColumnName("created_at");
                 entity.Property(p => p.UpdatedAt).HasColumnName("updated_at");
@@ -474,6 +822,11 @@ namespace TaxKeepVN.Infrastructure.Contexts
                     .OnDelete(DeleteBehavior.Cascade);
                 entity.HasIndex(d => new { d.TaxpayerId, d.TaxYear })
                     .HasDatabaseName("idx_settlement_taxpayer_year");
+
+                entity.HasOne<User>()
+                    .WithMany()
+                    .HasForeignKey(d => d.TaxpayerId)
+                    .OnDelete(DeleteBehavior.Cascade);
             });
 
             // ── TaxSettlementIncomeItem ──────────────────────────────────────────
@@ -638,6 +991,7 @@ namespace TaxKeepVN.Infrastructure.Contexts
                 entity.Property(c => c.VerifiedCertificateWeight).HasColumnName("verified_certificate_weight");
                 entity.Property(c => c.FeaturedSpecializationIds).HasColumnName("featured_specialization_ids").HasColumnType("text");
                 entity.Property(c => c.AllowedSortOptions).HasColumnName("allowed_sort_options").HasColumnType("text");
+                entity.Property(c => c.TopFeaturedExpertsLimit).HasColumnName("top_featured_experts_limit").HasDefaultValue(6);
                 entity.Property(c => c.UpdatedAt).HasColumnName("updated_at");
 
                 entity.HasData(
@@ -659,6 +1013,61 @@ namespace TaxKeepVN.Infrastructure.Contexts
                         VerifiedCertificateWeight = 0.10,
                         FeaturedSpecializationIds = "[]",
                         AllowedSortOptions = "[\"Recommended\",\"RatingDesc\",\"CompletedSessionsDesc\",\"FeeAsc\",\"FeeDesc\",\"ExperienceDesc\"]",
+                        TopFeaturedExpertsLimit = 6,
+                        UpdatedAt = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero)
+                    }
+                );
+            });
+
+            // ── AdminDashboardConfiguration ───────────────────────────────────────
+            modelBuilder.Entity<AdminDashboardConfiguration>(entity =>
+            {
+                entity.ToTable("admin_dashboard_configurations");
+                entity.HasKey(c => c.Id);
+
+                entity.Property(c => c.Id).HasColumnName("id").UseIdentityByDefaultColumn();
+                entity.Property(c => c.DefaultDateRangeDays).HasColumnName("default_date_range_days").HasDefaultValue(30);
+                entity.Property(c => c.MaxDateRangeDays).HasColumnName("max_date_range_days").HasDefaultValue(365);
+                entity.Property(c => c.DefaultTrendGranularity).HasColumnName("default_trend_granularity").HasMaxLength(20).HasDefaultValue("DAY");
+                entity.Property(c => c.TopExpertsLimit).HasColumnName("top_experts_limit").HasDefaultValue(5);
+                entity.Property(c => c.TopPlansLimit).HasColumnName("top_plans_limit").HasDefaultValue(5);
+                entity.Property(c => c.RecentActivitiesLimit).HasColumnName("recent_activities_limit").HasDefaultValue(10);
+                entity.Property(c => c.PendingExpertAppWarningThreshold).HasColumnName("pending_expert_app_warning_threshold").HasDefaultValue(5);
+                entity.Property(c => c.PendingWithdrawalWarningThreshold).HasColumnName("pending_withdrawal_warning_threshold").HasDefaultValue(5);
+                entity.Property(c => c.OpenDisputeWarningThreshold).HasColumnName("open_dispute_warning_threshold").HasDefaultValue(3);
+                entity.Property(c => c.FlaggedReviewWarningThreshold).HasColumnName("flagged_review_warning_threshold").HasDefaultValue(5);
+                entity.Property(c => c.PendingAiGroupWarningThreshold).HasColumnName("pending_ai_group_warning_threshold").HasDefaultValue(1);
+                entity.Property(c => c.PendingWithdrawalSlaHours).HasColumnName("pending_withdrawal_sla_hours").HasDefaultValue(24);
+                entity.Property(c => c.ExpertAppSlaHours).HasColumnName("expert_app_sla_hours").HasDefaultValue(48);
+                entity.Property(c => c.LowOcrConfidenceWarningRatePercent).HasColumnName("low_ocr_confidence_warning_rate_percent").HasColumnType("decimal(5,2)").HasDefaultValue(15m);
+                entity.Property(c => c.HighValueWithdrawalAlertVnd).HasColumnName("high_value_withdrawal_alert_vnd").HasColumnType("decimal(18,2)").HasDefaultValue(5000000m);
+                entity.Property(c => c.QuotaNearLimitPercent).HasColumnName("quota_near_limit_percent").HasDefaultValue(80);
+                entity.Property(c => c.CacheTtlSeconds).HasColumnName("cache_ttl_seconds").HasDefaultValue(120);
+                entity.Property(c => c.EnabledWidgetsJson).HasColumnName("enabled_widgets_json").HasColumnType("text");
+                entity.Property(c => c.UpdatedAt).HasColumnName("updated_at");
+
+                entity.HasData(
+                    new AdminDashboardConfiguration
+                    {
+                        Id = 1,
+                        DefaultDateRangeDays = 30,
+                        MaxDateRangeDays = 365,
+                        DefaultTrendGranularity = "DAY",
+                        TopExpertsLimit = 5,
+                        TopPlansLimit = 5,
+                        RecentActivitiesLimit = 10,
+                        PendingExpertAppWarningThreshold = 5,
+                        PendingWithdrawalWarningThreshold = 5,
+                        OpenDisputeWarningThreshold = 3,
+                        FlaggedReviewWarningThreshold = 5,
+                        PendingAiGroupWarningThreshold = 1,
+                        PendingWithdrawalSlaHours = 24,
+                        ExpertAppSlaHours = 48,
+                        LowOcrConfidenceWarningRatePercent = 15m,
+                        HighValueWithdrawalAlertVnd = 5000000m,
+                        QuotaNearLimitPercent = 80,
+                        CacheTtlSeconds = 120,
+                        EnabledWidgetsJson = "[\"overview\",\"action_queue\",\"revenue_trends\",\"operations\",\"top_performers\"]",
                         UpdatedAt = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero)
                     }
                 );
@@ -1083,6 +1492,33 @@ namespace TaxKeepVN.Infrastructure.Contexts
                 entity.HasIndex(s => s.BookingId).IsUnique().HasDatabaseName("uq_consultation_sessions_booking_id");
             });
 
+            // ── ConsultationMessage (Đặc tả 5 & Flow 4 - Chat tư vấn 1-1) ───────────
+            modelBuilder.Entity<ConsultationMessage>(entity =>
+            {
+                entity.ToTable("consultation_messages");
+                entity.HasKey(m => m.Id);
+
+                entity.Property(m => m.Id).HasColumnName("id");
+                entity.Property(m => m.BookingId).HasColumnName("booking_id").IsRequired();
+                entity.Property(m => m.SenderId).HasColumnName("sender_id").IsRequired();
+                entity.Property(m => m.SenderRole).HasColumnName("sender_role").HasMaxLength(50).IsRequired();
+                entity.Property(m => m.SenderName).HasColumnName("sender_name").HasMaxLength(255).IsRequired();
+                entity.Property(m => m.SenderAvatarUrl).HasColumnName("sender_avatar_url").HasMaxLength(1000);
+                entity.Property(m => m.Content).HasColumnName("content").HasMaxLength(4000).IsRequired();
+                entity.Property(m => m.AttachmentUrl).HasColumnName("attachment_url").HasMaxLength(1000);
+                entity.Property(m => m.AttachmentType).HasColumnName("attachment_type").HasMaxLength(50);
+                entity.Property(m => m.IsRead).HasColumnName("is_read").HasDefaultValue(false).IsRequired();
+                entity.Property(m => m.CreatedAt).HasColumnName("created_at").IsRequired();
+
+                entity.HasIndex(m => m.BookingId).HasDatabaseName("ix_consultation_messages_booking_id");
+                entity.HasIndex(m => m.CreatedAt).HasDatabaseName("ix_consultation_messages_created_at");
+
+                entity.HasOne(m => m.Booking)
+                      .WithMany()
+                      .HasForeignKey(m => m.BookingId)
+                      .OnDelete(DeleteBehavior.Cascade);
+            });
+
             // ── UserWallet (Đặc tả 7) ───────────────────────────────────────────
             modelBuilder.Entity<UserWallet>(entity =>
             {
@@ -1201,6 +1637,219 @@ namespace TaxKeepVN.Infrastructure.Contexts
                 entity.HasIndex(d => d.BookingId).IsUnique().HasDatabaseName("uq_booking_disputes_booking_id");
                 entity.HasIndex(d => d.Status).HasDatabaseName("idx_booking_disputes_status");
             });
+
+            // ── SubscriptionPlan ─────────────────────────────────────────────────────
+            modelBuilder.Entity<SubscriptionPlan>(entity =>
+            {
+                entity.ToTable("subscription_plans");
+                entity.HasKey(p => p.Id);
+
+                entity.Property(p => p.Id).HasColumnName("id");
+                entity.Property(p => p.Name).HasColumnName("name").HasMaxLength(100).IsRequired();
+                entity.Property(p => p.Slug).HasColumnName("slug").HasMaxLength(50).IsRequired();
+                entity.Property(p => p.Description).HasColumnName("description");
+                entity.Property(p => p.PriceMonthly).HasColumnName("price_monthly").HasPrecision(18, 2).HasDefaultValue(0m);
+                entity.Property(p => p.PriceYearly).HasColumnName("price_yearly").HasPrecision(18, 2).HasDefaultValue(0m);
+                entity.Property(p => p.MaxAiQuestionsPerMonth).HasColumnName("max_ai_questions_per_month").HasDefaultValue(20);
+                entity.Property(p => p.ChatHistoryRetentionDays).HasColumnName("chat_history_retention_days").HasDefaultValue(30);
+                entity.Property(p => p.MaxOcrScansPerMonth).HasColumnName("max_ocr_scans_per_month").HasDefaultValue(5);
+                entity.Property(p => p.CanExportPdf).HasColumnName("can_export_pdf").HasDefaultValue(false);
+                entity.Property(p => p.CanExportZip).HasColumnName("can_export_zip").HasDefaultValue(false);
+                entity.Property(p => p.BookingDiscountPercent).HasColumnName("booking_discount_percent").HasDefaultValue(0);
+                entity.Property(p => p.FreeConsultationsPerYear).HasColumnName("free_consultations_per_year").HasDefaultValue(0);
+                entity.Property(p => p.DisplayOrder).HasColumnName("display_order").HasDefaultValue(0);
+                entity.Property(p => p.IsActive).HasColumnName("is_active").HasDefaultValue(true);
+                entity.Property(p => p.CreatedAt).HasColumnName("created_at");
+                entity.Property(p => p.UpdatedAt).HasColumnName("updated_at");
+
+                entity.HasIndex(p => p.Slug).IsUnique().HasDatabaseName("uq_subscription_plans_slug");
+            });
+
+            // ── UserSubscription ─────────────────────────────────────────────────────
+            modelBuilder.Entity<UserSubscription>(entity =>
+            {
+                entity.ToTable("user_subscriptions");
+                entity.HasKey(s => s.Id);
+
+                entity.Property(s => s.Id).HasColumnName("id");
+                entity.Property(s => s.UserId).HasColumnName("user_id");
+                entity.Property(s => s.PlanId).HasColumnName("plan_id");
+                entity.Property(s => s.BillingCycle).HasColumnName("billing_cycle").HasMaxLength(20).HasDefaultValue("free");
+                entity.Property(s => s.Status).HasColumnName("status").HasMaxLength(20).HasDefaultValue("active");
+                entity.Property(s => s.AmountPaid).HasColumnName("amount_paid").HasPrecision(18, 2).HasDefaultValue(0m);
+                entity.Property(s => s.PaymentMethod).HasColumnName("payment_method").HasMaxLength(20).HasDefaultValue("FREE");
+                entity.Property(s => s.PaymentStatus).HasColumnName("payment_status").HasMaxLength(20).HasDefaultValue("free");
+                entity.Property(s => s.PaymentReference).HasColumnName("payment_reference").HasMaxLength(255);
+                entity.Property(s => s.StartsAt).HasColumnName("starts_at");
+                entity.Property(s => s.ExpiresAt).HasColumnName("expires_at");
+
+                // Snapshot fields
+                entity.Property(s => s.SnapshotMaxAiQuestionsPerMonth).HasColumnName("snapshot_max_ai_questions_per_month");
+                entity.Property(s => s.SnapshotChatHistoryRetentionDays).HasColumnName("snapshot_chat_history_retention_days");
+                entity.Property(s => s.SnapshotMaxOcrScansPerMonth).HasColumnName("snapshot_max_ocr_scans_per_month");
+                entity.Property(s => s.SnapshotCanExportPdf).HasColumnName("snapshot_can_export_pdf");
+                entity.Property(s => s.SnapshotCanExportZip).HasColumnName("snapshot_can_export_zip");
+                entity.Property(s => s.SnapshotBookingDiscountPercent).HasColumnName("snapshot_booking_discount_percent");
+                entity.Property(s => s.SnapshotFreeConsultationsPerYear).HasColumnName("snapshot_free_consultations_per_year");
+
+                entity.Property(s => s.CreatedAt).HasColumnName("created_at");
+                entity.Property(s => s.UpdatedAt).HasColumnName("updated_at");
+
+                entity.HasOne(s => s.User)
+                    .WithMany(u => u.Subscriptions)
+                    .HasForeignKey(s => s.UserId)
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                entity.HasOne(s => s.Plan)
+                    .WithMany(p => p.UserSubscriptions)
+                    .HasForeignKey(s => s.PlanId)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasIndex(s => new { s.UserId, s.Status }).HasDatabaseName("idx_user_subscriptions_user_status");
+                entity.HasIndex(s => s.ExpiresAt).HasDatabaseName("idx_user_subscriptions_expires_at");
+            });
+
+            // ── SubscriptionQuotaUsage ───────────────────────────────────────────────
+            modelBuilder.Entity<SubscriptionQuotaUsage>(entity =>
+            {
+                entity.ToTable("subscription_quota_usages");
+                entity.HasKey(q => q.Id);
+
+                entity.Property(q => q.Id).HasColumnName("id");
+                entity.Property(q => q.UserId).HasColumnName("user_id");
+                entity.Property(q => q.PeriodMonth).HasColumnName("period_month").HasMaxLength(7).IsRequired();
+                entity.Property(q => q.AiQuestionsUsed).HasColumnName("ai_questions_used").HasDefaultValue(0);
+                entity.Property(q => q.OcrScansUsed).HasColumnName("ocr_scans_used").HasDefaultValue(0);
+                entity.Property(q => q.CreatedAt).HasColumnName("created_at");
+                entity.Property(q => q.UpdatedAt).HasColumnName("updated_at");
+
+                entity.HasOne(q => q.User)
+                    .WithMany(u => u.QuotaUsages)
+                    .HasForeignKey(q => q.UserId)
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                entity.HasIndex(q => new { q.UserId, q.PeriodMonth }).IsUnique()
+                    .HasDatabaseName("uq_subscription_quota_usages_user_period");
+            });
+
+
+            modelBuilder.Entity<Permission>(entity =>
+        {
+            entity.ToTable("permissions");
+
+            entity.HasKey(p => p.Id);
+
+            entity.Property(p => p.Id)
+                .HasColumnName("id")
+                .UseIdentityByDefaultColumn();
+
+            entity.Property(p => p.Code)
+                .HasColumnName("code")
+                .HasMaxLength(100)
+                .IsRequired();
+
+            entity.Property(p => p.Name)
+                .HasColumnName("name")
+                .HasMaxLength(150)
+                .IsRequired();
+
+            entity.Property(p => p.GroupName)
+                .HasColumnName("group_name")
+                .HasMaxLength(100)
+                .IsRequired();
+
+            entity.HasIndex(p => p.Code)
+                .IsUnique()
+                .HasDatabaseName("idx_permissions_code");
+        });
+
+            modelBuilder.Entity<RolePermission>(entity =>
+            {
+                entity.ToTable("role_permissions");
+
+                // Không cho gán trùng một permission cho cùng role
+                entity.HasKey(rp => new { rp.RoleId, rp.PermissionId });
+
+                entity.Property(rp => rp.RoleId)
+                    .HasColumnName("role_id");
+
+                entity.Property(rp => rp.PermissionId)
+                    .HasColumnName("permission_id");
+
+                entity.HasOne(rp => rp.Role)
+                    .WithMany(r => r.RolePermissions)
+                    .HasForeignKey(rp => rp.RoleId)
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                entity.HasOne(rp => rp.Permission)
+                    .WithMany(p => p.RolePermissions)
+                    .HasForeignKey(rp => rp.PermissionId)
+                    .OnDelete(DeleteBehavior.Restrict);
+            });
+
+            // Chuẩn hóa toàn bộ các trường DateTime và DateTimeOffset sang UTC để tương thích triệt để với PostgreSQL (timestamp with time zone)
+            foreach (var entityType in modelBuilder.Model.GetEntityTypes())
+            {
+                foreach (var property in entityType.GetProperties())
+                {
+                    if (property.ClrType == typeof(DateTime))
+                    {
+                        property.SetValueConverter(new UtcDateTimeConverter());
+                    }
+                    else if (property.ClrType == typeof(DateTime?))
+                    {
+                        property.SetValueConverter(new NullableUtcDateTimeConverter());
+                    }
+                    else if (property.ClrType == typeof(DateTimeOffset))
+                    {
+                        property.SetValueConverter(new UtcDateTimeOffsetConverter());
+                    }
+                    else if (property.ClrType == typeof(DateTimeOffset?))
+                    {
+                        property.SetValueConverter(new NullableUtcDateTimeOffsetConverter());
+                    }
+                }
+            }
+        }
+    }
+
+    public class UtcDateTimeConverter : ValueConverter<DateTime, DateTime>
+    {
+        public UtcDateTimeConverter()
+            : base(
+                v => v.Kind == DateTimeKind.Utc ? v : DateTime.SpecifyKind(v, DateTimeKind.Utc),
+                v => DateTime.SpecifyKind(v, DateTimeKind.Utc))
+        {
+        }
+    }
+
+    public class NullableUtcDateTimeConverter : ValueConverter<DateTime?, DateTime?>
+    {
+        public NullableUtcDateTimeConverter()
+            : base(
+                v => v.HasValue ? (v.Value.Kind == DateTimeKind.Utc ? v.Value : DateTime.SpecifyKind(v.Value, DateTimeKind.Utc)) : v,
+                v => v.HasValue ? DateTime.SpecifyKind(v.Value, DateTimeKind.Utc) : v)
+        {
+        }
+    }
+
+    public class UtcDateTimeOffsetConverter : ValueConverter<DateTimeOffset, DateTimeOffset>
+    {
+        public UtcDateTimeOffsetConverter()
+            : base(
+                v => v.ToUniversalTime(),
+                v => v.ToUniversalTime())
+        {
+        }
+    }
+
+    public class NullableUtcDateTimeOffsetConverter : ValueConverter<DateTimeOffset?, DateTimeOffset?>
+    {
+        public NullableUtcDateTimeOffsetConverter()
+            : base(
+                v => v.HasValue ? v.Value.ToUniversalTime() : v,
+                v => v.HasValue ? v.Value.ToUniversalTime() : v)
+        {
         }
     }
 }
