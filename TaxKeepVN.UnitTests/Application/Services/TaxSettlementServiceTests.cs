@@ -499,6 +499,35 @@ namespace TaxKeepVN.UnitTests.Application.Services
         }
 
         [Fact]
+        public async Task UTCID06b_ExportAsync_WhenYearAlreadyLocked_ThrowsConflictExceptionAndDoesNotDuplicate()
+        {
+            var taxpayerId = Guid.NewGuid();
+            _mockDossierRepo.Setup(r => r.FindAsync(It.IsAny<Expression<Func<TaxSettlementDossier, bool>>>()))
+                .ReturnsAsync(new List<TaxSettlementDossier>
+                {
+                    new TaxSettlementDossier
+                    {
+                        Id = Guid.NewGuid(),
+                        TaxpayerId = taxpayerId,
+                        TaxYear = 2025,
+                        Status = "LOCKED"
+                    }
+                });
+
+            var request = new TaxSettlementExportRequest
+            {
+                TaxYear = 2025,
+                CutoffDate = "2025-12-31"
+            };
+
+            var ex = await Assert.ThrowsAsync<ConflictException>(() => _service.ExportAsync(taxpayerId, request));
+
+            ex.ErrorCode.Should().Be("SETTLEMENT_ALREADY_LOCKED");
+            _mockDossierRepo.Verify(r => r.AddAsync(It.IsAny<TaxSettlementDossier>()), Times.Never);
+            _mockUnitOfWork.Verify(u => u.SaveChangesAsync(), Times.Never);
+        }
+
+        [Fact]
         public async Task UTCID07_GetByIdAsync_Valid_ReturnsPreview()
         {
             var taxpayerId = Guid.NewGuid();
