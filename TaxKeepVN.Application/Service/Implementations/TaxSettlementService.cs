@@ -81,6 +81,22 @@ namespace TaxKeepVN.Application.Service.Implementations
 
         public async Task<TaxSettlementPreviewDto> ExportAsync(Guid taxpayerId, TaxSettlementExportRequest request)
         {
+            var dossierRepo = _unitOfWork.Repository<TaxSettlementDossier>();
+            if (dossierRepo != null)
+            {
+                var existingLocked = await dossierRepo.FindAsync(d =>
+                    d.TaxpayerId == taxpayerId &&
+                    d.TaxYear == request.TaxYear &&
+                    d.Status == "LOCKED");
+
+                if (existingLocked.Any())
+                {
+                    throw new ConflictException(
+                        "SETTLEMENT_ALREADY_LOCKED",
+                        $"Hồ sơ quyết toán thuế năm {request.TaxYear} đã được chốt chính thức (LOCKED). Mỗi năm chỉ được chốt quyết toán một lần duy nhất.");
+                }
+            }
+
             if (_quotaService != null)
             {
                 await _quotaService.CheckCanExportPdfAsync(taxpayerId);
